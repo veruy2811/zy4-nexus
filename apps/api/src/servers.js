@@ -106,7 +106,11 @@ async function handleUserServerRoute(req, res, url, user, helpers) {
           if (error.status !== 404) throw error;
         }
         if (server.volume_name) {
-          await callDaemon({ fqdn: server.fqdn }, token, '/v1/volumes/' + encodeURIComponent(server.volume_name), 'DELETE');
+          try {
+            await callDaemon({ fqdn: server.fqdn }, token, '/v1/volumes/' + encodeURIComponent(server.volume_name), 'DELETE');
+          } catch (error) {
+            if (error.status !== 404) throw error;
+          }
         }
         await getPool().query('DELETE FROM servers WHERE id = $1 AND owner_id = $2', [id, user.id]);
         helpers.send(res, 200, { data: { deleted: true, id, dataVolumeDeleted: Boolean(server.volume_name) } });
@@ -203,9 +207,12 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
       const daemon = await callDaemon(node, node.token, '/v1/containers', 'POST', {
         name: identifier, image, memoryMb, cpus: cpuLimit, volumeName, ports
       });
+      if (typeof daemon.id !== 'string' || !/^[a-f0-9]{12,64}$/i.test(daemon.id)) {
+        throw new Error('Node daemon returned an invalid container identifier');
+      }
       const updated = await getPool().query(
         "UPDATE servers SET container_id = $1, status = 'running', last_error = NULL, updated_at = NOW() WHERE id = $2 RETURNING *",
-        [String(daemon.id || '').slice(0, 128), id]
+        [daemon.id, id]
       );
       const allocations = await getPool().query(
         "SELECT host_port,container_port,protocol FROM server_allocations WHERE server_id = $1 ORDER BY host_port",
