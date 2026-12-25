@@ -5,7 +5,6 @@ const { getPool } = require('./db');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
-const TOKEN_RE = /^[A-Za-z0-9_-]{64}$/;
 
 function tokenHash(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -137,19 +136,32 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
       return true;
     }
     const token = makeToken();
-    const result = await getPool().query(
-      "UPDATE nodes SET token_hash = $1, status = 'pending', last_seen_at = NULL, updated_at = NOW() WHERE id = $2 AND status <> 'disabled' RETURNING *",
-      [tokenHash(token), id]
-    );
-    if (!result.rowCount) {
-      helpers.send(res, 404, { error: { code: 'NODE_NOT_FOUND', message: 'Active node not found.' } });
-      return true;
+    const client = await getPool().connect();
+    let rotated;
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        "UPDATE nodes SET token_hash = $1, status = 'pending', last_seen_at = NULL, updated_at = NOW() WHERE id = $2 AND status <> 'disabled' RETURNING *",
+        [tokenHash(token), id]
+      );
+      if (!result.rowCount) {
+        await client.query('ROLLBACK');
+        helpers.send(res, 404, { error: { code: 'NODE_NOT_FOUND', message: 'Active node not found.' } });
+        return true;
+      }
+      await client.query(
+        "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id) VALUES($1,'admin.node_token_rotated','node',$2)",
+        [admin.id, id]
+      );
+      await client.query('COMMIT');
+      rotated = result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await getPool().query(
-      "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id) VALUES($1,'admin.node_token_rotated','node',$2)",
-      [admin.id, id]
-    );
-    helpers.send(res, 200, { data: { node: publicNode(result.rows[0]), token, tokenWarning: 'The previous token is now invalid. This token is shown once.' } });
+    helpers.send(res, 200, { data: { node: publicNode(rotated), token, tokenWarning: 'The previous token is now invalid. This token is shown once.' } });
     return true;
   }
 
