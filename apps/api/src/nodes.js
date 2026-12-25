@@ -14,6 +14,27 @@ function makeToken() {
   return crypto.randomBytes(48).toString('base64url');
 }
 
+function encryptionKey() {
+  const raw = process.env.NODE_TOKEN_ENCRYPTION_KEY || '';
+  if (!/^[a-f0-9]{64}$/i.test(raw)) throw new Error('NODE_TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters');
+  return Buffer.from(raw, 'hex');
+}
+
+function encryptToken(token) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
+}
+
+function decryptToken(value) {
+  const raw = Buffer.from(value, 'base64');
+  if (raw.length < 29) throw new Error('Stored node token ciphertext is invalid');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), raw.subarray(0, 12));
+  decipher.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+}
+
 function validNodeUrl(value) {
   if (typeof value !== 'string' || value.length > 255) return false;
   try {
@@ -105,8 +126,8 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
     try {
       await client.query('BEGIN');
       const result = await client.query(
-        'INSERT INTO nodes(id,name,fqdn,token_hash,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *',
-        [id, name, fqdn, tokenHash(token), admin.id]
+        'INSERT INTO nodes(id,name,fqdn,token_hash,token_ciphertext,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+        [id, name, fqdn, tokenHash(token), encryptToken(token), admin.id]
       );
       await client.query(
         "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.node_created','node',$2,$3::jsonb)",
@@ -141,8 +162,8 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
     try {
       await client.query('BEGIN');
       const result = await client.query(
-        "UPDATE nodes SET token_hash = $1, status = 'pending', last_seen_at = NULL, updated_at = NOW() WHERE id = $2 AND status <> 'disabled' RETURNING *",
-        [tokenHash(token), id]
+        "UPDATE nodes SET token_hash = $1, token_ciphertext = $2, status = 'pending', last_seen_at = NULL, updated_at = NOW() WHERE id = $3 AND status <> 'disabled' RETURNING *",
+        [tokenHash(token), encryptToken(token), id]
       );
       if (!result.rowCount) {
         await client.query('ROLLBACK');
@@ -205,4 +226,4 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
   return false;
 }
 
-module.exports = { heartbeat, handleAdminNodeRoute, tokenHash, makeToken, validNodeUrl };
+module.exports = { heartbeat, handleAdminNodeRoute, tokenHash, makeToken, validNodeUrl, decryptToken, encryptToken };
