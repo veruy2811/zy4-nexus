@@ -101,23 +101,31 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
     }
     const id = crypto.randomUUID();
     const token = makeToken();
+    const client = await getPool().connect();
+    let created;
     try {
-      const result = await getPool().query(
+      await client.query('BEGIN');
+      const result = await client.query(
         'INSERT INTO nodes(id,name,fqdn,token_hash,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *',
         [id, name, fqdn, tokenHash(token), admin.id]
       );
-      await getPool().query(
+      await client.query(
         "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.node_created','node',$2,$3::jsonb)",
         [admin.id, id, JSON.stringify({ name, fqdn })]
       );
-      helpers.send(res, 201, { data: { node: publicNode(result.rows[0]), token, tokenWarning: 'This token is shown once. Store it securely in the node daemon environment.' } });
+      await client.query('COMMIT');
+      created = result.rows[0];
     } catch (error) {
+      await client.query('ROLLBACK');
       if (error.code === '23505') {
         helpers.send(res, 409, { error: { code: 'NODE_EXISTS', message: 'A node with this URL already exists.' } });
         return true;
       }
       throw error;
+    } finally {
+      client.release();
     }
+    helpers.send(res, 201, { data: { node: publicNode(created), token, tokenWarning: 'This token is shown once. Store it securely in the node daemon environment.' } });
     return true;
   }
 
