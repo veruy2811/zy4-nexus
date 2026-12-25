@@ -100,9 +100,16 @@ async function handleUserServerRoute(req, res, url, user, helpers) {
     const operation = action[2];
     try {
       if (operation === 'delete') {
-        await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier), 'DELETE');
+        try {
+          await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier), 'DELETE');
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
+        if (server.volume_name) {
+          await callDaemon({ fqdn: server.fqdn }, token, '/v1/volumes/' + encodeURIComponent(server.volume_name), 'DELETE');
+        }
         await getPool().query('DELETE FROM servers WHERE id = $1 AND owner_id = $2', [id, user.id]);
-        helpers.send(res, 200, { data: { deleted: true, id } });
+        helpers.send(res, 200, { data: { deleted: true, id, dataVolumeDeleted: Boolean(server.volume_name) } });
         return true;
       }
       const result = await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier) + '/' + operation, 'POST');
