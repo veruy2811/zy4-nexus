@@ -16,8 +16,8 @@ function validateEnvironmentSchema(schema) {
         typeof field.required !== 'boolean' ||
         (field.label !== undefined && (typeof field.label !== 'string' || field.label.length > 80)) ||
         (field.description !== undefined && (typeof field.description !== 'string' || field.description.length > 200)) ||
-        (field.defaultValue !== undefined && (typeof field.defaultValue !== 'string' || field.defaultValue.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(field.defaultValue))) ||
-        (field.options !== undefined && (!Array.isArray(field.options) || field.options.length > 64 || field.options.some((v) => typeof v !== 'string' || v.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(v)))) ||
+        (field.defaultValue !== undefined && (typeof field.defaultValue !== 'string' || field.defaultValue.length > 256 || /[\u0000-\u001f\u007f]/.test(field.defaultValue))) ||
+        (field.options !== undefined && (!Array.isArray(field.options) || field.options.length > 64 || field.options.some((v) => typeof v !== 'string' || v.length > 256 || /[\u0000-\u001f\u007f]/.test(v)))) ||
         (field.options !== undefined && field.defaultValue !== undefined && !field.options.includes(field.defaultValue))) {
       return 'Invalid or duplicate environment variable definition.';
     }
