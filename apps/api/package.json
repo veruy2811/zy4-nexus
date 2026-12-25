@@ -1,12 +1,16 @@
 {
   "name": "@zy4-nexus/api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "ZY4 Nexus control-plane API",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
   },
   "engines": {
     "node": ">=20"
