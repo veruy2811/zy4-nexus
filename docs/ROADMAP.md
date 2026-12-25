@@ -1,21 +1,29 @@
 # ZY4 Nexus implementation roadmap
 
-This roadmap tracks real implementation work. A feature is not considered complete until it has persistence, authorization, validation, tests, and operational behavior.
+Features are marked complete only when they have real persistence, authorization, validation, tests, and operational behavior.
 
 ## Foundation
 - [x] Repository layout and deployment baseline
-- [x] API liveness endpoint
+- [x] API liveness and PostgreSQL readiness endpoints
 - [x] PostgreSQL and Redis services
 - [x] Localhost-only published ports by default
 - [x] Guarded installer and update script
-- [ ] CI, automated tests, migration framework
+- [x] PostgreSQL migration tracking
+- [x] CI workflow and security primitive tests
 
 ## Identity and control plane
-- [ ] User registration/invitation and login
-- [ ] Password hashing, access/refresh token rotation, session revocation
+- [x] Registration and login
+- [x] Scrypt password hashing and short-lived signed access tokens
+- [x] First-user administrator bootstrap
+- [x] Token-version invalidation on logout
+- [x] Basic process-local authentication rate limits
+- [x] Audit log for authentication and administrator status actions
+- [x] Basic administrator user listing and regular-user suspension
+- [ ] Shared Redis-backed rate limiting
+- [ ] Refresh-token/session management and session listing/revocation
 - [ ] TOTP two-factor authentication and recovery codes
-- [ ] RBAC, API keys, audit log
-- [ ] PostgreSQL migrations and repository layer
+- [ ] Full RBAC, API keys, profile management, password reset
+- [ ] Admin management, safe last-admin protection, audit viewer
 
 ## Compute orchestration
 - [ ] Secure node enrollment and node heartbeat
