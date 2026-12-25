@@ -90,6 +90,24 @@ func loadConfig() (config, error) {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return config{}, errors.New("CONTROL_PLANE_URL must be a valid HTTPS URL")
 		}
+		if !regexp.MustCompile("^[0-9a-fA-F-]{36}$").MatchString(nodeID) {
+			return config{}, errors.New("NODE_ID must be a UUID")
+		}
+	}
+	return config{}, errors.New("MAX_CPUS must be >= 0.25")
+		}
+		maxCPUs = n
+	}
+	controlPlaneURL := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL"))
+	nodeID := strings.TrimSpace(os.Getenv("NODE_ID"))
+	if (controlPlaneURL == "") != (nodeID == "") {
+		return config{}, errors.New("CONTROL_PLANE_URL and NODE_ID must be configured together")
+	}
+	if controlPlaneURL != "" {
+		u, err := url.Parse(controlPlaneURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return config{}, errors.New("CONTROL_PLANE_URL must be a valid HTTPS URL")
+		}
 		if !regexp.MustCompile(`^[0-9a-fA-F-]{36}package main
 
 import (
