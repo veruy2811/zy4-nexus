@@ -30,13 +30,19 @@ if [[ ! -f .env ]]; then
   db_pass="$(random_secret)"
   redis_pass="$(random_secret)"
   jwt_secret="$(random_secret)"
+  node_token_key="$(random_secret)"
   sed -i \
     -e "s/CHANGE_ME_LONG_RANDOM_PASSWORD/$db_pass/" \
     -e "s/CHANGE_ME_ANOTHER_LONG_RANDOM_PASSWORD/$redis_pass/" \
-    -e "s/CHANGE_ME_64_HEX_CHARACTERS_MINIMUM/$jwt_secret/" .env
+    -e "s/CHANGE_ME_64_HEX_CHARACTERS_MINIMUM/$jwt_secret/" \
+    -e "s/CHANGE_ME_ANOTHER_64_HEX_CHARACTERS/$node_token_key/" .env
   log "Generated private environment file at $INSTALL_DIR/.env"
 else
   log "Keeping existing .env configuration."
+  if ! grep -q "^NODE_TOKEN_ENCRYPTION_KEY=" .env; then
+    printf "\\nNODE_TOKEN_ENCRYPTION_KEY=%s\\n" "$(openssl rand -hex 32)" >> .env
+    log "Added node token encryption key to existing .env."
+  fi
 fi
 
 chmod 600 .env
