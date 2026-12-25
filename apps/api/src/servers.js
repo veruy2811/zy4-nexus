@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { getPool } = require('./db');
 const { decryptToken } = require('./nodes');
+const { resolveTemplate } = require('./templates');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SERVER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
@@ -145,18 +146,42 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const ownerId = typeof body.ownerId === 'string' ? body.ownerId : '';
     const nodeId = typeof body.nodeId === 'string' ? body.nodeId : '';
-    const image = typeof body.image === 'string' ? body.image : '';
+    const imageInput = typeof body.image === 'string' ? body.image : '';
+    const templateId = typeof body.templateId === 'string' ? body.templateId : null;
+    const environmentInput = body.environment === undefined ? {} : body.environment;
     const memoryMb = body.memoryMb;
     const cpuLimit = body.cpuLimit;
     const ports = body.ports === undefined ? [] : body.ports;
-    if (Object.keys(body).some((key) => !['name','ownerId','nodeId','image','memoryMb','cpuLimit','ports'].includes(key)) ||
+    if (Object.keys(body).some((key) => !['name','ownerId','nodeId','image','templateId','environment','memoryMb','cpuLimit','ports'].includes(key)) ||
         !SERVER_NAME_RE.test(name) || !UUID_RE.test(ownerId) || !UUID_RE.test(nodeId) ||
-        !IMAGE_RE.test(image) || !Number.isInteger(memoryMb) || memoryMb < 256 || memoryMb > 8192 ||
+        (!templateId && !IMAGE_RE.test(imageInput)) || (templateId && (!UUID_RE.test(templateId) || imageInput)) || !environmentInput || typeof environmentInput !== 'object' || Array.isArray(environmentInput) || !Number.isInteger(memoryMb) || memoryMb < 256 || memoryMb > 8192 ||
         typeof cpuLimit !== 'number' || !Number.isFinite(cpuLimit) || cpuLimit < 0.25 || cpuLimit > 4 ||
         !Array.isArray(ports) || ports.length > 16 || ports.some((p) => !p || Object.keys(p).some((k) => !['hostPort','containerPort','protocol'].includes(k)) ||
           !Number.isInteger(p.hostPort) || p.hostPort < 1024 || p.hostPort > 65535 ||
           !Number.isInteger(p.containerPort) || p.containerPort < 1 || p.containerPort > 65535 || !['tcp','udp'].includes(p.protocol))) {
       helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Invalid server name, owner, node, image, or resource limits.' } });
+      return true;
+    }
+
+    let image = imageInput;
+    let environment = {};
+    if (templateId) {
+      const resolved = await resolveTemplate(templateId, environmentInput);
+      if (resolved.error) {
+        const messages = {
+          TEMPLATE_NOT_FOUND: 'Enabled server template not found.',
+          UNKNOWN_ENVIRONMENT_KEY: 'An environment variable is not defined by this template.',
+          REQUIRED_ENVIRONMENT_MISSING: 'Required environment variable missing: ' + resolved.key,
+          INVALID_ENVIRONMENT_VALUE: 'Invalid value for environment variable: ' + resolved.key
+        };
+        const status = resolved.error === 'TEMPLATE_NOT_FOUND' ? 404 : 400;
+        helpers.send(res, status, { error: { code: resolved.error, message: messages[resolved.error] } });
+        return true;
+      }
+      image = resolved.image;
+      environment = resolved.environment;
+    } else if (Object.keys(environmentInput).length > 0) {
+      helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Startup variables require a server template.' } });
       return true;
     }
 
@@ -183,8 +208,8 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
     try {
       await client.query('BEGIN');
       await client.query(
-        "INSERT INTO servers(id,owner_id,node_id,identifier,name,image,memory_mb,cpu_limit,volume_name,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')",
-        [id, ownerId, nodeId, identifier, name, image, memoryMb, cpuLimit, volumeName]
+        "INSERT INTO servers(id,owner_id,node_id,identifier,name,image,memory_mb,cpu_limit,volume_name,template_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')",
+        [id, ownerId, nodeId, identifier, name, image, memoryMb, cpuLimit, volumeName, templateId]
       );
       for (const port of ports) {
         await client.query(
@@ -205,7 +230,7 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
     }
     try {
       const daemon = await callDaemon(node, node.token, '/v1/containers', 'POST', {
-        name: identifier, image, memoryMb, cpus: cpuLimit, volumeName, ports
+        name: identifier, image, memoryMb, cpus: cpuLimit, volumeName, ports, environment
       });
       if (typeof daemon.id !== 'string' || !/^[a-f0-9]{12,64}$/i.test(daemon.id)) {
         throw new Error('Node daemon returned an invalid container identifier');
@@ -221,7 +246,7 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
       updated.rows[0].ports = allocations.rows.map((p) => ({ hostPort: p.host_port, containerPort: p.container_port, protocol: p.protocol }));
       await getPool().query(
         "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.server_created','server',$2,$3::jsonb)",
-        [admin.id, id, JSON.stringify({ ownerId, nodeId, image, memoryMb, cpuLimit, ports })]
+        [admin.id, id, JSON.stringify({ ownerId, nodeId, image, templateId, memoryMb, cpuLimit, ports, environmentKeys: Object.keys(environment) })]
       );
       helpers.send(res, 201, { data: { server: publicServer(updated.rows[0]) } });
     } catch (error) {
