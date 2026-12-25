@@ -48,4 +48,4 @@ Provisioning accepts ownerId, nodeId, name, image or templateId/environment, mem
 
 ## Operations
 
-MySQL is reachable only on the private Compose network; do not publish port 3306. Back up the `mysql_data` volume and node-token encryption key. Existing PostgreSQL data is not automatically migrated.
+MySQL is reachable only on the private Compose network; do not publish port 3306. The default Compose setting permits RSA public-key retrieval for MySQL 8.4 authentication on this isolated network. If you configure verified TLS for the database connection, set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false`. Back up the `mysql_data` volume and node-token encryption key. Existing PostgreSQL data is not automatically migrated.
