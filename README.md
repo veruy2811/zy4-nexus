@@ -1,20 +1,23 @@
 # ZY4 Nexus
 
-Self-hosted game-server hosting platform foundation. Original control-plane architecture, PostgreSQL persistence, Docker-based deployment.
+Self-hosted game-server hosting platform. Original control-plane architecture, PostgreSQL persistence, Docker-based node orchestration.
 
-**Current release: 0.2.0 — Identity/API foundation.** This is not yet a complete production hosting panel. Node orchestration and server-management features are still in development.
+**Current release: 0.3.0-dev — identity and initial node registry/heartbeat.** This is not yet a complete production hosting panel.
 
 ## Included now
 
 - Docker Compose stack with PostgreSQL 16 and Redis 7
 - API liveness and PostgreSQL readiness endpoints
-- First-user registration becomes the initial administrator (serialized with a PostgreSQL advisory lock)
+- First-user registration becomes the initial administrator
 - Email/password registration and login
-- Scrypt password hashing, signed short-lived access tokens, token-version invalidation on logout
+- Scrypt password hashing and short-lived signed access tokens
 - Basic IP-based authentication rate limits
-- Audit records for registration, login, and logout
+- Audit records for authentication and administrator actions
 - SQL migration tracking
-- CI test workflow for security primitives
+- Administrator node registry and one-time node token issuance
+- Hash-only node token storage and authenticated heartbeat endpoint
+- Go daemon heartbeat client reporting Docker version, CPU cores, host memory and managed container count
+- Go daemon container operations with exact image allowlist and resource caps
 
 ## Requirements
 
@@ -27,24 +30,30 @@ Self-hosted game-server hosting platform foundation. Original control-plane arch
 bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install.sh)
 ```
 
-Default bindings are localhost only:
-- Web: `http://127.0.0.1:8080`
-- API: `http://127.0.0.1:4000`
+Default web/API bindings are localhost only. Configure a TLS reverse proxy before allowing remote access. Never expose PostgreSQL, Redis, or the Docker socket publicly.
 
-Configure a TLS reverse proxy before allowing remote access. Never expose PostgreSQL, Redis, or the Docker socket publicly.
+## Node API
 
-## API
+- `GET /api/v1/admin/nodes` — list nodes (admin bearer token)
+- `POST /api/v1/admin/nodes` — register node with `{ "name": "Node SG", "fqdn": "https://node.example.com/" }`
+- `POST /api/v1/admin/nodes/{id}/rotate-token` — rotate node token (admin bearer token)
+- `PATCH /api/v1/admin/nodes/{id}/status` — set `{ "status": "active" }` or `{ "status": "disabled" }`
+- `POST /api/v1/node/heartbeat` — daemon heartbeat (node bearer token)
 
-All request bodies must use `Content-Type: application/json`.
+The raw node token is returned only once at creation/rotation. Store it securely; only its SHA-256 hash is persisted. A node URL must be HTTPS. The daemon must use a valid TLS certificate; certificate verification must not be disabled.
 
-- `GET /health` — process liveness
-- `GET /ready` — PostgreSQL readiness
-- `POST /api/v1/auth/register` — `{ "email", "name", "password" }`
-- `POST /api/v1/auth/login` — `{ "email", "password" }`
-- `GET /api/v1/auth/me` — requires `Authorization: Bearer <accessToken>`
-- `POST /api/v1/auth/logout` — requires bearer token; invalidates all current access tokens for that user
+## Configure a node daemon
 
-Password policy: 12–128 characters. Access tokens currently expire after one hour. The first registered account receives the admin role; later accounts are regular users.
+Set the following environment values on the node host:
+
+- `NODE_ID`: node UUID returned by the admin node-create endpoint
+- `NODE_TOKEN`: one-time node token returned by the same endpoint
+- `CONTROL_PLANE_URL`: `https://panel.example.com/api/v1/node/heartbeat`
+- `ALLOWED_IMAGES`: comma-separated exact Docker image references
+- `MAX_MEMORY_MB` and `MAX_CPUS`: per-container resource ceilings
+- `TLS_CERT_FILE` and `TLS_KEY_FILE`: daemon HTTPS certificate and private key
+
+The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on a private management network and firewall it to trusted control-plane sources.
 
 ## Development and tests
 
@@ -52,14 +61,19 @@ Password policy: 12–128 characters. Access tokens currently expire after one h
 cd apps/api
 npm install
 JWT_ACCESS_SECRET=$(openssl rand -hex 32) npm test
+
+cd ../../services/daemon
+go test ./...
+go vet ./...
 ```
 
-## Security/limitations
+## Security and limitations
 
-- Rate limiting is process-local; deploy a shared limiter before running multiple API replicas.
-- Access tokens are short-lived bearer tokens; refresh-token/session management and 2FA are not implemented yet.
-- Do not trust client-supplied `X-Forwarded-For` unless a trusted reverse proxy is configured in front of the API.
-- Node enrollment, daemon authentication, Docker orchestration, file manager, console, billing, and the full user/admin UI are not implemented yet.
-- Back up PostgreSQL volumes before upgrades. The installer retains the existing `.env` and Docker volumes.
+- Node registration and heartbeat exist, but API-to-daemon server lifecycle orchestration is not yet integrated.
+- The daemon Docker socket is root-equivalent. Never mount it into the public API or web container.
+- Node URL and heartbeat use HTTPS; use publicly trusted or explicitly trusted certificates.
+- Rate limiting is process-local; deploy a shared limiter before multiple API replicas.
+- Refresh-token/session management, 2FA, server records, console, file manager, backups, billing, and full user/admin UI are not implemented yet.
+- The installer has not yet been validated on a clean production host. Do not expose this development build publicly.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for planned milestones.
