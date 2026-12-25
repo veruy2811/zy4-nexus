@@ -46,6 +46,40 @@ PATCH body:
 
 Only regular users can currently be suspended/reactivated through this endpoint. Admin accounts are deliberately excluded from this first implementation.
 
+## Node management (administrator)
+
+- `GET /api/v1/admin/nodes` — list registered nodes
+- `POST /api/v1/admin/nodes` — enroll a node with `{ "name": "Node SG", "fqdn": "https://node.example.com/" }`
+- `POST /api/v1/admin/nodes/{uuid}/rotate-token` — rotate its bearer token
+- `PATCH /api/v1/admin/nodes/{uuid}/status` — set `active` or `disabled`
+- `POST /api/v1/node/heartbeat` — daemon-only authenticated heartbeat
+
+Node tokens are shown once. The API stores a SHA-256 verifier and an AES-256-GCM encrypted control credential. Set `NODE_TOKEN_ENCRYPTION_KEY` to a random 32-byte hexadecimal key and back it up securely. Existing nodes created before encrypted storage must have their token rotated before remote server provisioning.
+
+## Server management
+
+- `GET /api/v1/servers` — list servers owned by the authenticated user
+- `POST /api/v1/admin/servers` — provision a container for an active user
+- `GET /api/v1/admin/servers` — administrator server list
+- `POST /api/v1/servers/{uuid}/start` — start an owned server
+- `POST /api/v1/servers/{uuid}/stop` — stop an owned server
+- `POST /api/v1/servers/{uuid}/delete` — remove an owned server container and record
+
+Provision body:
+
+```json
+{
+  "ownerId": "user-uuid",
+  "nodeId": "node-uuid",
+  "name": "My Game Server",
+  "image": "example/game-server:latest",
+  "memoryMb": 2048,
+  "cpuLimit": 1
+}
+```
+
+The image must be an exact allowlisted reference on the target node. Node communication uses HTTPS with normal certificate verification. Only administrator accounts can provision servers in this first iteration.
+
 ## Status and error codes
 
 - `400 VALIDATION_ERROR`: invalid request fields
