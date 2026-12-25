@@ -1,46 +1,65 @@
 # ZY4 Nexus
 
-Self-hosted game-server hosting management platform. Docker-based, multi-node architecture, original interface.
+Self-hosted game-server hosting platform foundation. Original control-plane architecture, PostgreSQL persistence, Docker-based deployment.
 
-> **Development status:** foundation release. The repository is being built incrementally. Do not expose an unfinished deployment to the public internet.
+**Current release: 0.2.0 — Identity/API foundation.** This is not yet a complete production hosting panel. Node orchestration and server-management features are still in development.
 
-## Architecture
+## Included now
 
-- `apps/api`: HTTP API and health endpoint
-- `apps/web`: initial web entry point
-- `services/daemon`: planned node agent; Docker operations will be isolated here
-- PostgreSQL 16 and Redis 7
-- Docker Compose for deployment
+- Docker Compose stack with PostgreSQL 16 and Redis 7
+- API liveness and PostgreSQL readiness endpoints
+- First-user registration becomes the initial administrator (serialized with a PostgreSQL advisory lock)
+- Email/password registration and login
+- Scrypt password hashing, signed short-lived access tokens, token-version invalidation on logout
+- Basic IP-based authentication rate limits
+- Audit records for registration, login, and logout
+- SQL migration tracking
+- CI test workflow for security primitives
 
 ## Requirements
 
-- Linux server (Ubuntu 22.04/24.04 or Debian 12 recommended)
-- Docker Engine and Docker Compose plugin
-- 2 GB RAM minimum for development; more for production workloads
+- Linux server, Docker Engine and Docker Compose plugin
+- Git and OpenSSL for the installer
 
-## Quick start
+## Install
 
 ```bash
-cp .env.example .env
-# Replace every placeholder secret in .env before deployment.
-docker compose up -d --build
-docker compose ps
-curl http://127.0.0.1:4000/health
+bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install.sh)
 ```
 
-The API is bound to localhost by default. Put a TLS reverse proxy in front of the web/API services before remote access.
+Default bindings are localhost only:
+- Web: `http://127.0.0.1:8080`
+- API: `http://127.0.0.1:4000`
 
-## Installer
+Configure a TLS reverse proxy before allowing remote access. Never expose PostgreSQL, Redis, or the Docker socket publicly.
 
-The installer is being developed alongside the deployment layout. Review `scripts/install.sh` before running it on a production host.
+## API
 
-## Security principles
+All request bodies must use `Content-Type: application/json`.
 
-- Never expose the Docker socket to the public API or web application.
-- Node agents will authenticate panel requests using per-node credentials.
-- Secrets must be unique per installation and must not be committed.
-- Backups and customer server data are retained by default during upgrades/removal.
+- `GET /health` — process liveness
+- `GET /ready` — PostgreSQL readiness
+- `POST /api/v1/auth/register` — `{ "email", "name", "password" }`
+- `POST /api/v1/auth/login` — `{ "email", "password" }`
+- `GET /api/v1/auth/me` — requires `Authorization: Bearer <accessToken>`
+- `POST /api/v1/auth/logout` — requires bearer token; invalidates all current access tokens for that user
 
-## License
+Password policy: 12–128 characters. Access tokens currently expire after one hour. The first registered account receives the admin role; later accounts are regular users.
 
-Proprietary project. Add a license before redistributing.
+## Development and tests
+
+```bash
+cd apps/api
+npm install
+JWT_ACCESS_SECRET=$(openssl rand -hex 32) npm test
+```
+
+## Security/limitations
+
+- Rate limiting is process-local; deploy a shared limiter before running multiple API replicas.
+- Access tokens are short-lived bearer tokens; refresh-token/session management and 2FA are not implemented yet.
+- Do not trust client-supplied `X-Forwarded-For` unless a trusted reverse proxy is configured in front of the API.
+- Node enrollment, daemon authentication, Docker orchestration, file manager, console, billing, and the full user/admin UI are not implemented yet.
+- Back up PostgreSQL volumes before upgrades. The installer retains the existing `.env` and Docker volumes.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for planned milestones.
