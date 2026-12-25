@@ -9,7 +9,7 @@ Features are marked complete only when they have real persistence, authorization
 - [x] Localhost-only published ports by default
 - [x] Guarded installer and update script
 - [x] PostgreSQL migration tracking
-- [x] CI workflow and security primitive tests
+- [x] CI workflow
 
 ## Identity and control plane
 - [x] Registration and login
@@ -19,6 +19,10 @@ Features are marked complete only when they have real persistence, authorization
 - [x] Basic process-local authentication rate limits
 - [x] Audit log for authentication and administrator status actions
 - [x] Basic administrator user listing and regular-user suspension
+- [x] Node registry schema and administrator node enrollment API
+- [x] One-time random node token issuance and hash-only storage
+- [x] Authenticated node heartbeat endpoint
+- [ ] Offline detection worker and heartbeat freshness policy
 - [ ] Shared Redis-backed rate limiting
 - [ ] Refresh-token/session management and session listing/revocation
 - [ ] TOTP two-factor authentication and recovery codes
@@ -26,9 +30,12 @@ Features are marked complete only when they have real persistence, authorization
 - [ ] Admin management, safe last-admin protection, audit viewer
 
 ## Compute orchestration
-- [x] Initial standalone node daemon with token auth, TLS enforcement, image allowlist, and resource caps\n- [x] Managed-container list/create/start/stop/delete endpoints\n- [ ] Secure panel-to-node enrollment and node heartbeat
-- [x] Isolated node daemon (Go) — initial standalone implementation
-- [ ] Docker container lifecycle and resource enforcement
+- [x] Initial standalone node daemon with token auth, TLS enforcement, image allowlist, and resource caps
+- [x] Managed-container list/create/start/stop/delete endpoints
+- [x] Daemon heartbeat client with Docker and host capacity metrics
+- [ ] Authenticated API-to-daemon control client
+- [ ] Node enrollment automation and certificate lifecycle
+- [ ] Docker container lifecycle integrated with panel server records
 - [ ] Server create, reinstall, suspend, delete
 - [ ] Console streaming and command execution
 - [ ] File operations with path and permission safeguards
