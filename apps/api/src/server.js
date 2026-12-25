@@ -26,8 +26,8 @@ function send(res, status, body) {
 }
 
 function rateLimit(req, res, bucket, limit, windowMs) {
-  const forwarded = req.headers['x-forwarded-for'];
-  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || 'unknown';
+  // Use the socket address until an explicit trusted-proxy configuration exists.
+  const ip = req.socket.remoteAddress || 'unknown';
   const key = bucket + ':' + ip;
   const now = Date.now();
   let entry = rateBuckets.get(key);
@@ -193,6 +193,41 @@ async function route(req, res) {
     await getPool().query('UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1', [user.id]);
     await audit(user.id, 'auth.logout', user.id, req);
     return send(res, 200, { data: { loggedOut: true } });
+  }
+
+  if (url.pathname.startsWith('/api/v1/admin/')) {
+    const admin = await authenticate(req);
+    if (!admin) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    if (admin.role !== 'admin') return send(res, 403, { error: { code: 'FORBIDDEN', message: 'Administrator access is required.' } });
+
+    if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') {
+      const page = Math.max(1, Math.min(100000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
+      const limit = Math.max(1, Math.min(100, Number.parseInt(url.searchParams.get('limit') || '25', 10) || 25));
+      const search = (url.searchParams.get('search') || '').trim().slice(0, 100);
+      const offset = (page - 1) * limit;
+      const params = search ? [`%${search}%`] : [];
+      const where = search ? 'WHERE email ILIKE $1 OR display_name ILIKE $1' : '';
+      const rows = await getPool().query(
+        `SELECT id,email,display_name,role,status,created_at FROM users ${where} ORDER BY created_at DESC LIMIT ${params.length + 1} OFFSET ${params.length + 2}`,
+        [...params, limit, offset]
+      );
+      const count = await getPool().query(`SELECT COUNT(*)::int AS total FROM users ${where}`, params);
+      return send(res, 200, { data: { users: rows.rows.map(publicUser).map((u, i) => ({ ...u, status: rows.rows[i].status })), pagination: { page, limit, total: count.rows[0].total, pages: Math.ceil(count.rows[0].total / limit) } } });
+    }
+
+    const statusMatch = /^\\/api\\/v1\\/admin\\/users\\/([0-9a-f-]{36})\\/status$/.exec(url.pathname);
+    if (req.method === 'PATCH' && statusMatch) {
+      const body = await readJson(req);
+      if (!['active', 'suspended'].includes(body.status)) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Status must be active or suspended.' } });
+      const targetId = statusMatch[1];
+      const changed = await getPool().query(
+        "UPDATE users SET status = $1, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 AND role = 'user' RETURNING id,email,display_name,role,status,token_version,created_at",
+        [body.status, targetId]
+      );
+      if (!changed.rowCount) return send(res, 404, { error: { code: 'USER_NOT_FOUND', message: 'Regular user not found.' } });
+      await audit(admin.id, 'admin.user_status_changed', targetId, req);
+      return send(res, 200, { data: { user: { ...publicUser(changed.rows[0]), status: changed.rows[0].status } } });
+    }
   }
 
   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Route not found' } });
