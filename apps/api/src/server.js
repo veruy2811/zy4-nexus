@@ -215,7 +215,7 @@ async function route(req, res) {
       return send(res, 200, { data: { users: rows.rows.map(publicUser).map((u, i) => ({ ...u, status: rows.rows[i].status })), pagination: { page, limit, total: count.rows[0].total, pages: Math.ceil(count.rows[0].total / limit) } } });
     }
 
-    const statusMatch = /^\\/api\\/v1\\/admin\\/users\\/([0-9a-f-]{36})\\/status$/.exec(url.pathname);
+    const statusMatch = /^\/api\/v1\/admin\/users\/([0-9a-f-]{36})\/status$/.exec(url.pathname);
     if (req.method === 'PATCH' && statusMatch) {
       const body = await readJson(req);
       if (!['active', 'suspended'].includes(body.status)) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Status must be active or suspended.' } });
