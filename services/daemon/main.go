@@ -207,8 +207,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /v1/containers", a.authenticate(func(w http.ResponseWriter, r *http.Request) {
 		var body createRequest
 		if !decodeBody(w, r, &body) { return }
-		if !namePattern.MatchString(body.Name) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid container name"})
+		if !namePattern.MatchString(body.Name) || !strings.HasPrefix(body.Name, "zy4-") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid managed container name"})
 			return
 		}
 		if !imagePattern.MatchString(body.Image) || !a.cfg.AllowedImage[body.Image] {
@@ -219,7 +219,7 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"requested resources exceed node policy"})
 			return
 		}
-		if !namePattern.MatchString(body.VolumeName) || len(body.Ports) > 16 {
+		if !namePattern.MatchString(body.VolumeName) || !strings.HasPrefix(body.VolumeName, "zy4-data-") || len(body.Ports) > 16 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume or port mapping"})
 			return
 		}
