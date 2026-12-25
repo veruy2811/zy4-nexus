@@ -15,7 +15,10 @@ Self-hosted game-server hosting platform. Original control-plane architecture, P
 - Audit records for authentication and administrator actions
 - SQL migration tracking
 - Administrator node registry and one-time node token issuance
-- Hash-only node token storage and authenticated heartbeat endpoint
+- SHA-256 node token verification plus AES-256-GCM encrypted control-token storage
+- Authenticated heartbeat endpoint and automatic offline detection after missed heartbeats
+- Administrator server provisioning through the node daemon
+- User-owned server listing and start/stop/delete lifecycle endpoints
 - Go daemon heartbeat client reporting Docker version, CPU cores, host memory and managed container count
 - Go daemon container operations with exact image allowlist and resource caps
 
@@ -40,7 +43,7 @@ Default web/API bindings are localhost only. Configure a TLS reverse proxy befor
 - `PATCH /api/v1/admin/nodes/{id}/status` — set `{ "status": "active" }` or `{ "status": "disabled" }`
 - `POST /api/v1/node/heartbeat` — daemon heartbeat (node bearer token)
 
-The raw node token is returned only once at creation/rotation. Store it securely; only its SHA-256 hash is persisted. A node URL must be HTTPS. The daemon must use a valid TLS certificate; certificate verification must not be disabled.
+The raw node token is returned only once at creation/rotation. Store it securely; the API stores a SHA-256 verifier and an AES-256-GCM encrypted copy for outbound daemon control. `NODE_TOKEN_ENCRYPTION_KEY` must be kept backed up: losing it prevents the API from controlling already-enrolled nodes. A node URL must be HTTPS. The daemon must use a valid TLS certificate; certificate verification must not be disabled.
 
 ## Configure a node daemon
 
@@ -54,6 +57,16 @@ Set the following environment values on the node host:
 - `TLS_CERT_FILE` and `TLS_KEY_FILE`: daemon HTTPS certificate and private key
 
 The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on a private management network and firewall it to trusted control-plane sources.
+
+## Server provisioning API
+
+- `GET /api/v1/servers` — list servers owned by the authenticated user
+- `POST /api/v1/admin/servers` — create a server for an active user on an online node; accepts `ownerId`, `nodeId`, `name`, `image`, `memoryMb`, and `cpuLimit`
+- `GET /api/v1/admin/servers` — administrator server listing
+- `POST /api/v1/servers/{id}/start` and `/stop` — control an owned server
+- `POST /api/v1/servers/{id}/delete` — delete the managed container and its panel record
+
+Server provisioning currently supports only images explicitly allowlisted on the selected node and conservative resource caps. It does not yet provide ports, persistent game data volumes, startup variables, console streaming, or file management.
 
 ## Development and tests
 
