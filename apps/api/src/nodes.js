@@ -72,9 +72,13 @@ async function heartbeat(req, res, helpers) {
     return true;
   }
   const updated = await getPool().query(
-    "UPDATE nodes SET status = 'online', daemon_version = $1, docker_version = $2, cpu_cores = $3, memory_total_mb = $4, memory_free_mb = $5, containers_count = $6, last_seen_at = NOW(), updated_at = NOW() WHERE id = $7 RETURNING id, status, last_seen_at",
-    [body.daemonVersion, body.dockerVersion, body.cpuCores, body.memoryTotalMb, body.memoryFreeMb, body.containersCount, body.nodeId]
+    "UPDATE nodes SET status = 'online', daemon_version = $1, docker_version = $2, cpu_cores = $3, memory_total_mb = $4, memory_free_mb = $5, containers_count = $6, last_seen_at = NOW(), updated_at = NOW() WHERE id = $7 AND token_hash = $8 AND status <> 'disabled' RETURNING id, status, last_seen_at",
+    [body.daemonVersion, body.dockerVersion, body.cpuCores, body.memoryTotalMb, body.memoryFreeMb, body.containersCount, body.nodeId, tokenHash(match[1])]
   );
+  if (!updated.rowCount) {
+    helpers.send(res, 401, { error: { code: 'NODE_UNAUTHORIZED', message: 'Node token was revoked.' } });
+    return true;
+  }
   helpers.send(res, 200, { data: { nodeId: updated.rows[0].id, status: updated.rows[0].status, lastSeenAt: updated.rows[0].last_seen_at } });
   return true;
 }
