@@ -63,6 +63,7 @@ Node tokens are shown once. The API stores a SHA-256 verifier and an AES-256-GCM
 - `GET /api/v1/admin/servers` — administrator server list
 - `POST /api/v1/servers/{uuid}/start` — start an owned server
 - `POST /api/v1/servers/{uuid}/stop` — stop an owned server
+- `POST /api/v1/servers/{uuid}/restart` — restart an owned server
 - `POST /api/v1/servers/{uuid}/delete` — remove an owned server container and record
 
 Provision body:
