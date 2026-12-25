@@ -39,7 +39,7 @@ Features are marked complete only when they have real persistence, authorization
 - [ ] Server create, reinstall, suspend, delete
 - [ ] Console streaming and command execution
 - [ ] File operations with path and permission safeguards
-- [x] TCP/UDP port allocations with per-node uniqueness\n- [x] Persistent named data volumes for servers\n- [ ] Startup variables and templates
+- [x] TCP/UDP port allocations with per-node uniqueness\n- [x] Persistent named data volumes for servers\n- [x] Initial server template registry and validated startup variables (daemon key allowlist)\n- [ ] Template editing/versioning and curated game-specific presets
 
 ## Operations
 - [ ] Backups, restore and scheduled tasks
