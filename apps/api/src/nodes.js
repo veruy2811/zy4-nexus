@@ -168,4 +168,4 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
   return false;
 }
 
-module.exports = { heartbeat, handleAdminNodeRoute };
+module.exports = { heartbeat, handleAdminNodeRoute, tokenHash, makeToken, validNodeUrl };
