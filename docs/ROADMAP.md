@@ -22,7 +22,7 @@ Features are marked complete only when they have real persistence, authorization
 - [x] Node registry schema and administrator node enrollment API
 - [x] One-time random node token issuance and hash-only storage
 - [x] Authenticated node heartbeat endpoint
-- [ ] Offline detection worker and heartbeat freshness policy
+- [x] Offline detection worker and 90-second heartbeat freshness policy
 - [ ] Shared Redis-backed rate limiting
 - [ ] Refresh-token/session management and session listing/revocation
 - [ ] TOTP two-factor authentication and recovery codes
@@ -33,9 +33,9 @@ Features are marked complete only when they have real persistence, authorization
 - [x] Initial standalone node daemon with token auth, TLS enforcement, image allowlist, and resource caps
 - [x] Managed-container list/create/start/stop/delete endpoints
 - [x] Daemon heartbeat client with Docker and host capacity metrics
-- [ ] Authenticated API-to-daemon control client
+- [x] Authenticated API-to-daemon HTTPS control client with certificate verification
 - [ ] Node enrollment automation and certificate lifecycle
-- [ ] Docker container lifecycle integrated with panel server records
+- [x] Initial server records integrated with daemon create/start/stop/delete
 - [ ] Server create, reinstall, suspend, delete
 - [ ] Console streaming and command execution
 - [ ] File operations with path and permission safeguards
