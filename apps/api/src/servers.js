@@ -72,7 +72,7 @@ async function handleUserServerRoute(req, res, url, user, helpers) {
     return true;
   }
 
-  const action = /^\/api\/v1\/servers\/([0-9a-f-]{36})\/(start|stop|delete)$/.exec(url.pathname);
+  const action = /^\/api\/v1\/servers\/([0-9a-f-]{36})\/(start|stop|restart|delete)$/.exec(url.pathname);
   if (req.method === 'POST' && action) {
     const id = action[1];
     if (!UUID_RE.test(id)) {
@@ -104,7 +104,7 @@ async function handleUserServerRoute(req, res, url, user, helpers) {
         return true;
       }
       const result = await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier) + '/' + operation, 'POST');
-      const status = operation === 'start' ? 'running' : 'stopped';
+      const status = operation === 'stop' ? 'stopped' : 'running';
       const updated = await getPool().query(
         'UPDATE servers SET status = $1, last_error = NULL, updated_at = NOW() WHERE id = $2 RETURNING *',
         [status, id]
