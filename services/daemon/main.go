@@ -235,7 +235,7 @@ func (a *app) routes() http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", "--name", body.VolumeName); err != nil {
+		if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", body.VolumeName); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"persistent volume creation failed"})
 			return
 		}
