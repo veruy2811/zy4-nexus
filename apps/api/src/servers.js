@@ -21,6 +21,8 @@ function publicServer(row) {
     status: row.status,
     containerId: row.container_id,
     lastError: row.last_error,
+    volumeName: row.volume_name,
+    ports: row.ports || [],
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -65,7 +67,7 @@ async function getNodeForControl(nodeId) {
 async function handleUserServerRoute(req, res, url, user, helpers) {
   if (req.method === 'GET' && url.pathname === '/api/v1/servers') {
     const result = await getPool().query(
-      'SELECT * FROM servers WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 200',
+      `SELECT s.*, COALESCE(json_agg(json_build_object('hostPort',a.host_port,'containerPort',a.container_port,'protocol',a.protocol)) FILTER (WHERE a.id IS NOT NULL), '[]'::json) AS ports FROM servers s LEFT JOIN server_allocations a ON a.server_id = s.id WHERE s.owner_id = $1 GROUP BY s.id ORDER BY s.created_at DESC LIMIT 200`,
       [user.id]
     );
     helpers.send(res, 200, { data: { servers: result.rows.map(publicServer) } });
@@ -122,7 +124,7 @@ async function handleUserServerRoute(req, res, url, user, helpers) {
 
 async function handleAdminServerRoute(req, res, url, admin, helpers) {
   if (req.method === 'GET' && url.pathname === '/api/v1/admin/servers') {
-    const result = await getPool().query('SELECT * FROM servers ORDER BY created_at DESC LIMIT 200');
+    const result = await getPool().query(`SELECT s.*, COALESCE(json_agg(json_build_object('hostPort',a.host_port,'containerPort',a.container_port,'protocol',a.protocol)) FILTER (WHERE a.id IS NOT NULL), '[]'::json) AS ports FROM servers s LEFT JOIN server_allocations a ON a.server_id = s.id GROUP BY s.id ORDER BY s.created_at DESC LIMIT 200`);
     helpers.send(res, 200, { data: { servers: result.rows.map(publicServer) } });
     return true;
   }
@@ -135,10 +137,14 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
     const image = typeof body.image === 'string' ? body.image : '';
     const memoryMb = body.memoryMb;
     const cpuLimit = body.cpuLimit;
-    if (Object.keys(body).some((key) => !['name','ownerId','nodeId','image','memoryMb','cpuLimit'].includes(key)) ||
+    const ports = body.ports === undefined ? [] : body.ports;
+    if (Object.keys(body).some((key) => !['name','ownerId','nodeId','image','memoryMb','cpuLimit','ports'].includes(key)) ||
         !SERVER_NAME_RE.test(name) || !UUID_RE.test(ownerId) || !UUID_RE.test(nodeId) ||
         !IMAGE_RE.test(image) || !Number.isInteger(memoryMb) || memoryMb < 256 || memoryMb > 8192 ||
-        typeof cpuLimit !== 'number' || !Number.isFinite(cpuLimit) || cpuLimit < 0.25 || cpuLimit > 4) {
+        typeof cpuLimit !== 'number' || !Number.isFinite(cpuLimit) || cpuLimit < 0.25 || cpuLimit > 4 ||
+        !Array.isArray(ports) || ports.length > 16 || ports.some((p) => !p || Object.keys(p).some((k) => !['hostPort','containerPort','protocol'].includes(k)) ||
+          !Number.isInteger(p.hostPort) || p.hostPort < 1024 || p.hostPort > 65535 ||
+          !Number.isInteger(p.containerPort) || p.containerPort < 1 || p.containerPort > 65535 || !['tcp','udp'].includes(p.protocol))) {
       helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Invalid server name, owner, node, image, or resource limits.' } });
       return true;
     }
@@ -161,21 +167,47 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
 
     const id = crypto.randomUUID();
     const identifier = 'zy4-' + crypto.randomBytes(8).toString('hex');
-    const inserted = await getPool().query(
-      "INSERT INTO servers(id,owner_id,node_id,identifier,name,image,memory_mb,cpu_limit,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending') RETURNING *",
-      [id, ownerId, nodeId, identifier, name, image, memoryMb, cpuLimit]
-    );
+    const volumeName = 'zy4-data-' + crypto.randomBytes(8).toString('hex');
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "INSERT INTO servers(id,owner_id,node_id,identifier,name,image,memory_mb,cpu_limit,volume_name,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')",
+        [id, ownerId, nodeId, identifier, name, image, memoryMb, cpuLimit, volumeName]
+      );
+      for (const port of ports) {
+        await client.query(
+          'INSERT INTO server_allocations(server_id,node_id,host_port,container_port,protocol) VALUES($1,$2,$3,$4,$5)',
+          [id, nodeId, port.hostPort, port.containerPort, port.protocol]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if (error.code === '23505') {
+        helpers.send(res, 409, { error: { code: 'PORT_IN_USE', message: 'One or more requested ports are already allocated on this node.' } });
+        return true;
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
     try {
       const daemon = await callDaemon(node, node.token, '/v1/containers', 'POST', {
-        name: identifier, image, memoryMb, cpus: cpuLimit
+        name: identifier, image, memoryMb, cpus: cpuLimit, volumeName, ports
       });
       const updated = await getPool().query(
         "UPDATE servers SET container_id = $1, status = 'running', last_error = NULL, updated_at = NOW() WHERE id = $2 RETURNING *",
         [String(daemon.id || '').slice(0, 128), id]
       );
+      const allocations = await getPool().query(
+        "SELECT host_port,container_port,protocol FROM server_allocations WHERE server_id = $1 ORDER BY host_port",
+        [id]
+      );
+      updated.rows[0].ports = allocations.rows.map((p) => ({ hostPort: p.host_port, containerPort: p.container_port, protocol: p.protocol }));
       await getPool().query(
         "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.server_created','server',$2,$3::jsonb)",
-        [admin.id, id, JSON.stringify({ ownerId, nodeId, image, memoryMb, cpuLimit })]
+        [admin.id, id, JSON.stringify({ ownerId, nodeId, image, memoryMb, cpuLimit, ports })]
       );
       helpers.send(res, 201, { data: { server: publicServer(updated.rows[0]) } });
     } catch (error) {
@@ -183,6 +215,7 @@ async function handleAdminServerRoute(req, res, url, admin, helpers) {
         "UPDATE servers SET status = 'error', last_error = $1, updated_at = NOW() WHERE id = $2",
         [error.message.slice(0, 500), id]
       );
+      await getPool().query('DELETE FROM server_allocations WHERE server_id = $1', [id]);
       helpers.send(res, 502, { error: { code: 'SERVER_CREATE_FAILED', message: 'The node could not create the container. The failed server record was retained for diagnosis.', serverId: id } });
     }
     return true;
