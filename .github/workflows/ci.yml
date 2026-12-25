@@ -16,7 +16,7 @@ jobs:
         working-directory: apps/api
       - run: JWT_ACCESS_SECRET=$(openssl rand -hex 32) npm test
         working-directory: apps/api
-      - run: node --check src/server.js
+      - run: node --check src/server.js && node --check src/nodes.js && node --check src/servers.js
         working-directory: apps/api
   node-daemon:
     runs-on: ubuntu-latest
