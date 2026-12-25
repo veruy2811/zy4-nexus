@@ -117,11 +117,11 @@ async function audit(actorId, action, targetId, req) {
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
-    return send(res, 200, { status: 'ok', service: 'zy4-nexus-api', version: process.env.ZY4_NEXUS_VERSION || '0.2.0', timestamp: new Date().toISOString() });
+    return send(res, 200, { status: 'ok', service: 'zy4-nexus-api', version: process.env.ZY4_NEXUS_VERSION || '0.4.0', timestamp: new Date().toISOString() });
   }
   if (req.method === 'GET' && url.pathname === '/ready') {
     await getPool().query('SELECT 1');
-    return send(res, 200, { status: 'ready', checks: { postgres: 'ok' } });
+    return send(res, 200, { status: 'ready', checks: { mysql: 'ok' } });
   }
   if (req.method === 'GET' && url.pathname === '/') {
     return send(res, 200, { name: 'ZY4 Nexus API', version: process.env.ZY4_NEXUS_VERSION || '0.2.0', endpoints: ['/health', '/ready', '/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/me', '/api/v1/auth/logout'] });
@@ -141,17 +141,17 @@ async function route(req, res) {
     const client = await pool.connect();
     let user;
     try {
+      await client.query("SELECT GET_LOCK('zy4_nexus_first_user', 10)");
       await client.query('BEGIN');
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('zy4-nexus-first-user'))");
-      const count = await client.query('SELECT COUNT(*)::int AS total FROM users');
+      const count = await client.query('SELECT COUNT(*) AS total FROM users');
       const role = count.rows[0].total === 0 ? 'admin' : 'user';
       const id = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
-      const inserted = await client.query(
-        'INSERT INTO users(id,email,display_name,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id,email,display_name,role,status,token_version,created_at',
+      await client.query(
+        'INSERT INTO users(id,email,display_name,password_hash,role) VALUES($1,$2,$3,$4,$5)',
         [id, email, name, passwordHash, role]
       );
-      user = inserted.rows[0];
+      user = (await client.query('SELECT id,email,display_name,role,status,token_version,created_at FROM users WHERE id=$1', [id])).rows[0];
       await client.query(
         'INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,ip_address) VALUES($1,$2,$3,$4,$5)',
         [id, 'auth.register', 'user', id, req.socket.remoteAddress || null]
@@ -159,9 +159,12 @@ async function route(req, res) {
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
-      if (error.code === '23505') return send(res, 409, { error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' } });
+      if (error.code === 'ER_DUP_ENTRY') return send(res, 409, { error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' } });
       throw error;
-    } finally { client.release(); }
+    } finally {
+      try { await client.query("SELECT RELEASE_LOCK('zy4_nexus_first_user')"); } catch {}
+      client.release();
+    }
     const token = signAccessToken(user, config.jwtSecret, config.tokenTtlSeconds);
     return send(res, 201, { data: { user: publicUser(user), accessToken: token, tokenType: 'Bearer', expiresIn: config.tokenTtlSeconds } });
   }
@@ -173,7 +176,7 @@ async function route(req, res) {
     const password = typeof body.password === 'string' ? body.password : '';
     if (!EMAIL_RE.test(email) || password.length > 128) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Email or password format is invalid.' } });
     const result = await getPool().query(
-      'SELECT id,email,display_name,password_hash,role,status,token_version,created_at FROM users WHERE LOWER(email) = $1',
+      'SELECT id,email,display_name,password_hash,role,status,token_version,created_at FROM users WHERE email = $1',
       [email]
     );
     const user = result.rows[0];
@@ -229,12 +232,12 @@ async function route(req, res) {
       const search = (url.searchParams.get('search') || '').trim().slice(0, 100);
       const offset = (page - 1) * limit;
       const params = search ? [`%${search}%`] : [];
-      const where = search ? 'WHERE email ILIKE $1 OR display_name ILIKE $1' : '';
+      const where = search ? 'WHERE email LIKE $1 OR display_name LIKE $1' : '';
       const rows = await getPool().query(
-        `SELECT id,email,display_name,role,status,created_at FROM users ${where} ORDER BY created_at DESC LIMIT ${params.length + 1} OFFSET ${params.length + 2}`,
+        `SELECT id,email,display_name,role,status,created_at FROM users ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
         [...params, limit, offset]
       );
-      const count = await getPool().query(`SELECT COUNT(*)::int AS total FROM users ${where}`, params);
+      const count = await getPool().query(`SELECT COUNT(*) AS total FROM users ${where}`, params);
       return send(res, 200, { data: { users: rows.rows.map(publicUser).map((u, i) => ({ ...u, status: rows.rows[i].status })), pagination: { page, limit, total: count.rows[0].total, pages: Math.ceil(count.rows[0].total / limit) } } });
     }
 
@@ -244,12 +247,13 @@ async function route(req, res) {
       if (!['active', 'suspended'].includes(body.status)) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Status must be active or suspended.' } });
       const targetId = statusMatch[1];
       const changed = await getPool().query(
-        "UPDATE users SET status = $1, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 AND role = 'user' RETURNING id,email,display_name,role,status,token_version,created_at",
+        "UPDATE users SET status = $1, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 AND role = 'user'",
         [body.status, targetId]
       );
       if (!changed.rowCount) return send(res, 404, { error: { code: 'USER_NOT_FOUND', message: 'Regular user not found.' } });
       await audit(admin.id, 'admin.user_status_changed', targetId, req);
-      return send(res, 200, { data: { user: { ...publicUser(changed.rows[0]), status: changed.rows[0].status } } });
+      const refreshed = await getPool().query('SELECT id,email,display_name,role,status,token_version,created_at FROM users WHERE id=$1', [targetId]);
+      return send(res, 200, { data: { user: { ...publicUser(refreshed.rows[0]), status: refreshed.rows[0].status } } });
     }
   }
 
@@ -275,7 +279,7 @@ async function start() {
   });
   console.log(`ZY4 Nexus API listening on ${config.host}:${config.port}`);
   setInterval(() => {
-    getPool().query("UPDATE nodes SET status = 'offline', updated_at = NOW() WHERE status = 'online' AND last_seen_at < NOW() - INTERVAL '90 seconds'")
+    getPool().query("UPDATE nodes SET status = 'offline', updated_at = NOW() WHERE status = 'online' AND last_seen_at < NOW() - INTERVAL 90 SECOND")
       .catch((error) => console.error('Node offline monitor failed:', error.message));
   }, 30000).unref();
 }

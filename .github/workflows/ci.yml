@@ -7,6 +7,21 @@ on:
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root-ci-password
+          MYSQL_DATABASE: zy4nexus_test
+          MYSQL_USER: zy4nexus
+          MYSQL_PASSWORD: ci-db-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot-ci-password --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,9 +29,9 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
         working-directory: apps/api
-      - run: JWT_ACCESS_SECRET=$(openssl rand -hex 32) npm test
+      - run: JWT_ACCESS_SECRET=$(openssl rand -hex 32) RUN_DB_TESTS=1 DB_HOST=127.0.0.1 DB_PORT=3306 DB_NAME=zy4nexus_test DB_USER=zy4nexus DB_PASSWORD=ci-db-password npm test
         working-directory: apps/api
-      - run: node --check src/server.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js
+      - run: node --check src/server.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js && node --check src/db.js && node --check src/migrate.js
         working-directory: apps/api
   node-daemon:
     runs-on: ubuntu-latest

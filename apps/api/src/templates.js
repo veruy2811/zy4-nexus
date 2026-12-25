@@ -1,115 +1,24 @@
 'use strict';
-
-const crypto = require('node:crypto');
-const { getPool } = require('./db');
-
-const NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
-const IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,127}(:[a-zA-Z0-9_.-]{1,64})?$/;
-
-function validateEnvironmentSchema(schema) {
-  if (!Array.isArray(schema) || schema.length > 32) return 'Schema must contain at most 32 fields.';
-  const keys = new Set();
-  for (const field of schema) {
-    if (!field || typeof field !== 'object' || Array.isArray(field) ||
-        Object.keys(field).some((key) => !['key','label','description','required','defaultValue','options'].includes(key)) ||
-        typeof field.key !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(field.key) || keys.has(field.key) ||
-        typeof field.required !== 'boolean' ||
-        (field.label !== undefined && (typeof field.label !== 'string' || field.label.length > 80)) ||
-        (field.description !== undefined && (typeof field.description !== 'string' || field.description.length > 200)) ||
-        (field.defaultValue !== undefined && (typeof field.defaultValue !== 'string' || field.defaultValue.length > 256 || /[\u0000-\u001f\u007f]/.test(field.defaultValue))) ||
-        (field.options !== undefined && (!Array.isArray(field.options) || field.options.length > 64 || field.options.some((v) => typeof v !== 'string' || v.length > 256 || /[\u0000-\u001f\u007f]/.test(v)))) ||
-        (field.options !== undefined && field.defaultValue !== undefined && !field.options.includes(field.defaultValue))) {
-      return 'Invalid or duplicate environment variable definition.';
-    }
-    keys.add(field.key);
-  }
-  return null;
+const crypto=require('node:crypto'),{getPool}=require('./db');
+const NAME_RE=/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/,IMAGE_RE=/^[a-z0-9][a-z0-9._/-]{0,127}(:[a-zA-Z0-9_.-]{1,64})?$/;
+function schemaValue(v){return typeof v==='string'?JSON.parse(v):v;}
+function validateEnvironmentSchema(schema){
+ if(!Array.isArray(schema)||schema.length>32)return 'Schema must contain at most 32 fields.';const keys=new Set();
+ for(const f of schema){if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).some(k=>!['key','label','description','required','defaultValue','options'].includes(k))||typeof f.key!=='string'||!/^[A-Z][A-Z0-9_]{0,63}$/.test(f.key)||keys.has(f.key)||typeof f.required!=='boolean'||(f.label!==undefined&&(typeof f.label!=='string'||f.label.length>80))||(f.description!==undefined&&(typeof f.description!=='string'||f.description.length>200))||(f.defaultValue!==undefined&&(typeof f.defaultValue!=='string'||f.defaultValue.length>256||/[\u0000-\u001f\u007f]/.test(f.defaultValue)))||(f.options!==undefined&&(!Array.isArray(f.options)||f.options.length>64||f.options.some(v=>typeof v!=='string'||v.length>256||/[\u0000-\u001f\u007f]/.test(v))))||(f.options!==undefined&&f.defaultValue!==undefined&&!f.options.includes(f.defaultValue)))return 'Invalid or duplicate environment variable definition.';keys.add(f.key);}
+ return null;
 }
-
-async function handleUserTemplateRoute(req, res, url, helpers) {
-  if (req.method !== 'GET' || url.pathname !== '/api/v1/templates') return false;
-  const result = await getPool().query(
-    'SELECT id,name,description,image,environment_schema FROM server_templates WHERE enabled = TRUE ORDER BY name'
-  );
-  helpers.send(res, 200, { data: { templates: result.rows.map((row) => ({
-    id: row.id, name: row.name, description: row.description,
-    image: row.image, environmentSchema: row.environment_schema
-  })) } });
-  return true;
+async function handleUserTemplateRoute(req,res,url,h){if(req.method!=='GET'||url.pathname!=='/api/v1/templates')return false;const r=await getPool().query('SELECT id,name,description,image,environment_schema FROM server_templates WHERE enabled=TRUE ORDER BY name');h.send(res,200,{data:{templates:r.rows.map(x=>({id:x.id,name:x.name,description:x.description,image:x.image,environmentSchema:schemaValue(x.environment_schema)}))}});return true;}
+async function handleAdminTemplateRoute(req,res,url,admin,h){
+ if(req.method==='GET'&&url.pathname==='/api/v1/admin/templates'){const r=await getPool().query('SELECT id,name,description,image,environment_schema,enabled,created_at FROM server_templates ORDER BY name');h.send(res,200,{data:{templates:r.rows.map(x=>({...x,environment_schema:schemaValue(x.environment_schema)}))}});return true;}
+ if(req.method==='POST'&&url.pathname==='/api/v1/admin/templates'){
+  const b=await h.readJson(req),name=typeof b.name==='string'?b.name.trim():'',description=typeof b.description==='string'?b.description.trim():'',image=typeof b.image==='string'?b.image.trim():'',schema=b.environmentSchema===undefined?[]:b.environmentSchema;
+  if(Object.keys(b).some(k=>!['name','description','image','environmentSchema'].includes(k))||!NAME_RE.test(name)||description.length>500||!IMAGE_RE.test(image)||!Array.isArray(schema)||schema.length>32){h.send(res,400,{error:{code:'VALIDATION_ERROR',message:'Invalid template details or environment schema.'}});return true;}
+  const error=validateEnvironmentSchema(schema);if(error){h.send(res,400,{error:{code:'VALIDATION_ERROR',message:error}});return true;}
+  const id=crypto.randomUUID(),keys=schema.map(f=>f.key);
+  try{await getPool().query('INSERT INTO server_templates(id,name,description,image,environment_schema,created_by) VALUES($1,$2,$3,$4,$5,$6)',[id,name,description,image,JSON.stringify(schema),admin.id]);const r=await getPool().query('SELECT id,name,description,image,environment_schema,enabled,created_at FROM server_templates WHERE id=$1',[id]);await getPool().query("INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.template_created','server_template',$2,$3)",[admin.id,id,JSON.stringify({name,image,environmentKeys:keys})]);const row=r.rows[0];row.environment_schema=schemaValue(row.environment_schema);h.send(res,201,{data:{template:row}});}
+  catch(e){if(e.code==='ER_DUP_ENTRY'){h.send(res,409,{error:{code:'TEMPLATE_EXISTS',message:'A template with this name already exists.'}});return true;}throw e;}return true;
+ }
+ return false;
 }
-
-async function handleAdminTemplateRoute(req, res, url, admin, helpers) {
-  if (req.method === 'GET' && url.pathname === '/api/v1/admin/templates') {
-    const result = await getPool().query(
-      'SELECT id,name,description,image,environment_schema,enabled,created_at FROM server_templates ORDER BY name'
-    );
-    helpers.send(res, 200, { data: { templates: result.rows } });
-    return true;
-  }
-
-  if (req.method === 'POST' && url.pathname === '/api/v1/admin/templates') {
-    const body = await helpers.readJson(req);
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const description = typeof body.description === 'string' ? body.description.trim() : '';
-    const image = typeof body.image === 'string' ? body.image.trim() : '';
-    const schema = body.environmentSchema === undefined ? [] : body.environmentSchema;
-    if (Object.keys(body).some((key) => !['name','description','image','environmentSchema'].includes(key)) ||
-        !NAME_RE.test(name) || description.length > 500 || !IMAGE_RE.test(image) ||
-        !Array.isArray(schema) || schema.length > 32) {
-      helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Invalid template details or environment schema.' } });
-      return true;
-    }
-    const schemaError = validateEnvironmentSchema(schema);
-    if (schemaError) {
-      helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: schemaError } });
-      return true;
-    }
-    const keys = new Set(schema.map((field) => field.key));
-    const id = crypto.randomUUID();
-    try {
-      const result = await getPool().query(
-        'INSERT INTO server_templates(id,name,description,image,environment_schema,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,name,description,image,environment_schema,enabled,created_at',
-        [id, name, description, image, JSON.stringify(schema), admin.id]
-      );
-      await getPool().query(
-        "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.template_created','server_template',$2,$3::jsonb)",
-        [admin.id, id, JSON.stringify({ name, image, environmentKeys: [...keys] })]
-      );
-      helpers.send(res, 201, { data: { template: result.rows[0] } });
-    } catch (error) {
-      if (error.code === '23505') {
-        helpers.send(res, 409, { error: { code: 'TEMPLATE_EXISTS', message: 'A template with this name already exists.' } });
-        return true;
-      }
-      throw error;
-    }
-    return true;
-  }
-  return false;
-}
-
-async function resolveTemplate(templateId, input) {
-  const result = await getPool().query(
-    'SELECT id,image,environment_schema FROM server_templates WHERE id = $1 AND enabled = TRUE',
-    [templateId]
-  );
-  const template = result.rows[0];
-  if (!template) return { error: 'TEMPLATE_NOT_FOUND' };
-  const schema = template.environment_schema;
-  const allowed = new Set(schema.map((field) => field.key));
-  if (Object.keys(input).some((key) => !allowed.has(key))) return { error: 'UNKNOWN_ENVIRONMENT_KEY' };
-  const environment = {};
-  for (const field of schema) {
-    const value = Object.prototype.hasOwnProperty.call(input, field.key) ? input[field.key] : field.defaultValue;
-    if (value === undefined || value === '') {
-      if (field.required) return { error: 'REQUIRED_ENVIRONMENT_MISSING', key: field.key };
-      continue;
-    }
-    if (typeof value !== 'string' || value.length > 256 || /[\u0000-\u001f\u007f]/.test(value) ||
-        (field.options && !field.options.includes(value))) return { error: 'INVALID_ENVIRONMENT_VALUE', key: field.key };
-    environment[field.key] = value;
-  }
-  return { templateId: template.id, image: template.image, environment };
-}
-
-module.exports = { handleUserTemplateRoute, handleAdminTemplateRoute, resolveTemplate, validateEnvironmentSchema };
+async function resolveTemplate(id,input){const r=await getPool().query('SELECT id,image,environment_schema FROM server_templates WHERE id=$1 AND enabled=TRUE',[id]),t=r.rows[0];if(!t)return{error:'TEMPLATE_NOT_FOUND'};const schema=schemaValue(t.environment_schema),allowed=new Set(schema.map(f=>f.key));if(Object.keys(input).some(k=>!allowed.has(k)))return{error:'UNKNOWN_ENVIRONMENT_KEY'};const environment={};for(const f of schema){const v=Object.prototype.hasOwnProperty.call(input,f.key)?input[f.key]:f.defaultValue;if(v===undefined||v===''){if(f.required)return{error:'REQUIRED_ENVIRONMENT_MISSING',key:f.key};continue;}if(typeof v!=='string'||v.length>256||/[\u0000-\u001f\u007f]/.test(v)||(f.options&&!f.options.includes(v)))return{error:'INVALID_ENVIRONMENT_VALUE',key:f.key};environment[f.key]=v;}return{templateId:t.id,image:t.image,environment};}
+module.exports={handleUserTemplateRoute,handleAdminTemplateRoute,resolveTemplate,validateEnvironmentSchema};

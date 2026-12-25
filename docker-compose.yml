@@ -1,81 +1,72 @@
 name: zy4-nexus
-
 services:
   api:
-    build:
-      context: ./apps/api
+    build: { context: ./apps/api }
     restart: unless-stopped
     environment:
       NODE_ENV: ${NODE_ENV:-production}
-      ZY4_NEXUS_VERSION: ${ZY4_NEXUS_VERSION:-0.2.0}
+      ZY4_NEXUS_VERSION: ${ZY4_NEXUS_VERSION:-0.4.0}
       PORT: 4000
       HOST: 0.0.0.0
-      DATABASE_URL: postgresql://${POSTGRES_USER:-zy4nexus}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zy4nexus}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-zy4nexus}
+      DB_USER: ${MYSQL_USER:-zy4nexus}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       NODE_TOKEN_ENCRYPTION_KEY: ${NODE_TOKEN_ENCRYPTION_KEY:?Set NODE_TOKEN_ENCRYPTION_KEY in .env}
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000"
-    networks:
-      - control
+    networks: [control]
     depends_on:
-      postgres:
-        condition: service_healthy
+      mysql: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
-
   web:
-    build:
-      context: ./apps/web
+    build: { context: ./apps/web }
     restart: unless-stopped
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
-    networks:
-      - control
+    networks: [control]
     depends_on:
-      api:
-        condition: service_healthy
-
-  postgres:
-    image: postgres:16-alpine
+      api: { condition: service_healthy }
+  mysql:
+    image: mysql:8.4
     restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-zy4nexus}
-      POSTGRES_USER: ${POSTGRES_USER:-zy4nexus}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - control
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zy4nexus}
+      MYSQL_USER: ${MYSQL_USER:-zy4nexus}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes: [mysql_data:/var/lib/mysql]
+    networks: [control]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zy4nexus} -d ${POSTGRES_DB:-zy4nexus}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 10s
       timeout: 5s
-      retries: 10
-
+      retries: 20
+      start_period: 30s
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
-    volumes:
-      - redis_data:/data
-    networks:
-      - control
+    volumes: [redis_data:/data]
+    networks: [control]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
-
 networks:
   control:
     driver: bridge
-
 volumes:
-  postgres_data:
+  mysql_data:
   redis_data:
