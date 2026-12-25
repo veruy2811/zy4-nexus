@@ -141,7 +141,8 @@ async function route(req, res) {
     const client = await pool.connect();
     let user;
     try {
-      await client.query("SELECT GET_LOCK('zy4_nexus_first_user', 10)");
+      const lock = await client.query("SELECT GET_LOCK('zy4_nexus_first_user', 10) AS acquired");
+      if (Number(lock.rows[0]?.acquired) !== 1) throw new Error('Could not acquire first-user registration lock');
       await client.query('BEGIN');
       const count = await client.query('SELECT COUNT(*) AS total FROM users');
       const role = count.rows[0].total === 0 ? 'admin' : 'user';
