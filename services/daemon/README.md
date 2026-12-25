@@ -9,7 +9,9 @@ The node daemon is the only component intended to invoke Docker operations. The 
 - `POST /v1/containers`: create a container from an exact image allowlist entry.
 - `POST /v1/containers/{name}/start`
 - `POST /v1/containers/{name}/stop`
+- `POST /v1/containers/{name}/restart`
 - `DELETE /v1/containers/{name}`
+- `DELETE /v1/volumes/{name}` — delete only ZY4-labeled volumes with the `zy4-data-` prefix
 
 All `/v1/*` endpoints require `Authorization: Bearer <NODE_TOKEN>`.
 
@@ -39,4 +41,4 @@ The heartbeat target should be `https://panel.example.com/api/v1/node/heartbeat`
 
 The daemon needs access to the host Docker Engine socket. Control of that socket is effectively root-equivalent on the node. Keep the daemon on a private management network, use TLS and a unique random node token, firewall the port to panel/API addresses, and do not mount the Docker socket into the public-facing API or web containers.
 
-The first daemon iteration deliberately does not accept arbitrary commands, environment variables, bind mounts, privileged mode, host networking, or arbitrary image names. Game-specific startup variables, ports, persistent volumes, console streaming and file access need a separately reviewed implementation.
+Container creation now supports validated TCP/UDP host-port mappings and a Docker named volume mounted at `/home/container`. Volumes are labeled as ZY4-managed and survive container stop/start. Deleting a server removes its managed volume and permanently deletes its data. The daemon still does not accept arbitrary commands, environment variables, host bind mounts, privileged mode, host networking, or arbitrary image names. Startup variables, templates, console streaming and file access need a separately reviewed implementation.
