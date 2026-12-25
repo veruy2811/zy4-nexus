@@ -58,6 +58,14 @@ Set the following environment values on the node host:
 
 The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on a private management network and firewall it to trusted control-plane sources.
 
+## Server templates API
+
+- `GET /api/v1/templates` — list enabled templates and variable schemas
+- `GET /api/v1/admin/templates` — list all templates (admin)
+- `POST /api/v1/admin/templates` — create a template with an exact image reference and safe environment schema
+
+Set `ALLOWED_ENV_KEYS` on each node daemon to the comma-separated startup variable names that templates may pass. No arbitrary commands or host bind mounts are supported.
+
 ## Server provisioning API
 
 - `GET /api/v1/servers` — list servers owned by the authenticated user
@@ -66,7 +74,7 @@ The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on
 - `POST /api/v1/servers/{id}/start`, `/stop`, and `/restart` — control an owned server
 - `POST /api/v1/servers/{id}/delete` — delete the managed container and its panel record
 
-Server provisioning supports exact allowlisted images, conservative resource caps, transactional TCP/UDP port reservations, and a Docker named data volume mounted at `/home/container`. The data volume survives stop/start and is deleted when the server is deleted. Startup variables, console streaming, and file management are still pending.
+Server provisioning supports exact allowlisted images, conservative resource caps, transactional TCP/UDP port reservations, and a Docker named data volume mounted at `/home/container`. The data volume survives stop/start and is deleted when the server is deleted. Admins can create templates with validated startup-variable schemas; node daemons independently enforce an environment-key allowlist. Console streaming and file management are still pending.
 
 ## Development and tests
 
