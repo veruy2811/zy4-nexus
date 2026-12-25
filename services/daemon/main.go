@@ -122,6 +122,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid request body"})
 		return false
 	}
+	var extra any
+	if err := decoder.Decode(&extra); err == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"request must contain exactly one JSON object"})
+		return false
+	}
 	return true
 }
 
@@ -212,6 +217,14 @@ func (a *app) containerAction(action string) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
+		// Never operate on containers outside this daemon's ownership boundary.
+		checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer checkCancel()
+		labels, inspectErr := docker(checkCtx, "inspect", "--format", "{{ index .Config.Labels \"zy4.nexus.managed\" }}", name)
+		if inspectErr != nil || strings.TrimSpace(string(labels)) != "true" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error":"managed container not found"})
+			return
+		}
 		args := []string{action}
 		if action == "stop" { args = append(args, "--time", "10") }
 		if action == "rm" { args = append(args, "-f") }
