@@ -75,11 +75,15 @@ Provision body:
   "name": "My Game Server",
   "image": "example/game-server:latest",
   "memoryMb": 2048,
-  "cpuLimit": 1
+  "cpuLimit": 1,
+  "ports": [
+    { "hostPort": 25565, "containerPort": 25565, "protocol": "tcp" },
+    { "hostPort": 25565, "containerPort": 25565, "protocol": "udp" }
+  ]
 }
 ```
 
-The image must be an exact allowlisted reference on the target node. Node communication uses HTTPS with normal certificate verification. Only administrator accounts can provision servers in this first iteration.
+The image must be an exact allowlisted reference on the target node. Port allocations are reserved transactionally and are unique per node/host-port/protocol. Each server gets a Docker named volume mounted at `/home/container`; the volume survives stop/start and is permanently removed when the server is deleted. Node communication uses HTTPS with normal certificate verification. Only administrator accounts can provision servers in this first iteration.
 
 ## Status and error codes
 
