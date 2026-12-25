@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -9,8 +10,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,6 +21,8 @@ import (
 )
 
 type config struct {
+	ControlPlaneURL string
+	NodeID          string
 	Listen       string
 	Token        string
 	AllowedImage map[string]bool
@@ -75,7 +80,104 @@ func loadConfig() (config, error) {
 		}
 		maxCPUs = n
 	}
+	controlPlaneURL := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL"))
+	nodeID := strings.TrimSpace(os.Getenv("NODE_ID"))
+	if (controlPlaneURL == "") != (nodeID == "") {
+		return config{}, errors.New("CONTROL_PLANE_URL and NODE_ID must be configured together")
+	}
+	if controlPlaneURL != "" {
+		u, err := url.Parse(controlPlaneURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return config{}, errors.New("CONTROL_PLANE_URL must be a valid HTTPS URL")
+		}
+		if !regexp.MustCompile(`^[0-9a-fA-F-]{36}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type config struct {
+	ControlPlaneURL string
+	NodeID          string
+	Listen       string
+	Token        string
+	AllowedImage map[string]bool
+	MaxMemory    int64
+	MaxCPUs      float64
+}
+
+type app struct {
+	cfg config
+}
+
+type createRequest struct {
+	Name   string  `json:"name"`
+	Image  string  `json:"image"`
+	Memory int64   `json:"memoryMb"`
+	CPUs   float64 `json:"cpus"`
+}
+
+var (
+	namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$`)
+	imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,127}(:[a-zA-Z0-9_.-]{1,64})?$`)
+)
+
+func loadConfig() (config, error) {
+	token := os.Getenv("NODE_TOKEN")
+	if len(token) < 48 {
+		return config{}, errors.New("NODE_TOKEN must be at least 48 characters")
+	}
+	images := make(map[string]bool)
+	for _, item := range strings.Split(os.Getenv("ALLOWED_IMAGES"), ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			if !imagePattern.MatchString(item) {
+				return config{}, fmt.Errorf("invalid allowed image %q", item)
+			}
+			images[item] = true
+		}
+	}
+	if len(images) == 0 {
+		return config{}, errors.New("ALLOWED_IMAGES must contain at least one exact image reference")
+	}
+	maxMemory := int64(8192)
+	if raw := os.Getenv("MAX_MEMORY_MB"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 256 {
+			return config{}, errors.New("MAX_MEMORY_MB must be an integer >= 256")
+		}
+		maxMemory = n
+	}
+	maxCPUs := 4.0
+	if raw := os.Getenv("MAX_CPUS"); raw != "" {
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || n < 0.25 {
+			return config{}, errors.New("MAX_CPUS must be >= 0.25")
+		}
+		maxCPUs = n
+	}
+	).MatchString(nodeID) {
+			return config{}, errors.New("NODE_ID must be a UUID")
+		}
+	}
 	return config{
+		ControlPlaneURL: controlPlaneURL, NodeID: nodeID,
 		Listen: envOr("LISTEN_ADDR", "0.0.0.0:4080"),
 		Token: token, AllowedImage: images,
 		MaxMemory: maxMemory, MaxCPUs: maxCPUs,
@@ -239,6 +341,83 @@ func (a *app) containerAction(action string) http.HandlerFunc {
 	})
 }
 
+type heartbeatPayload struct {
+	NodeID string `json:"nodeId"`
+	DaemonVersion string `json:"daemonVersion"`
+	DockerVersion string `json:"dockerVersion"`
+	CPUCores int `json:"cpuCores"`
+	MemoryTotalMB int64 `json:"memoryTotalMb"`
+	MemoryFreeMB int64 `json:"memoryFreeMb"`
+	ContainersCount int `json:"containersCount"`
+}
+
+func hostMemoryMB() (int64, int64, error) {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil { return 0, 0, err }
+	var total, available int64
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 { continue }
+		value, parseErr := strconv.ParseInt(fields[1], 10, 64)
+		if parseErr != nil { continue }
+		switch strings.TrimSuffix(fields[0], ":") {
+		case "MemTotal": total = value / 1024
+		case "MemAvailable": available = value / 1024
+		}
+	}
+	if total < 256 || available < 0 || available > total { return 0, 0, errors.New("host memory metrics unavailable") }
+	return total, available, nil
+}
+
+func collectHeartbeat(ctx context.Context, nodeID string) (heartbeatPayload, error) {
+	total, free, err := hostMemoryMB()
+	if err != nil { return heartbeatPayload{}, err }
+	dockerVersion, err := docker(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil { return heartbeatPayload{}, err }
+	containers, err := docker(ctx, "ps", "-aq", "--filter", "label=zy4.nexus.managed=true")
+	if err != nil { return heartbeatPayload{}, err }
+	count := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(containers)), "\n") {
+		if strings.TrimSpace(line) != "" { count++ }
+	}
+	return heartbeatPayload{
+		NodeID: nodeID, DaemonVersion: "0.1.0", DockerVersion: strings.TrimSpace(string(dockerVersion)),
+		CPUCores: runtime.NumCPU(), MemoryTotalMB: total, MemoryFreeMB: free, ContainersCount: count,
+	}, nil
+}
+
+func heartbeatLoop(ctx context.Context, cfg config) {
+	if cfg.ControlPlaneURL == "" { return }
+	client := &http.Client{Timeout: 10 * time.Second}
+	send := func() {
+		requestCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		payload, err := collectHeartbeat(requestCtx, cfg.NodeID)
+		if err != nil { log.Printf("node heartbeat metrics unavailable: %v", err); return }
+		body, err := json.Marshal(payload)
+		if err != nil { log.Printf("node heartbeat encode failed: %v", err); return }
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, cfg.ControlPlaneURL, bytes.NewReader(body))
+		if err != nil { log.Printf("node heartbeat request failed: %v", err); return }
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+cfg.Token)
+		resp, err := client.Do(req)
+		if err != nil { log.Printf("node heartbeat delivery failed: %v", err); return }
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			log.Printf("node heartbeat rejected by control plane: HTTP %d", resp.StatusCode)
+		}
+	}
+	send()
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C: send()
+		}
+	}
+}
+
 func main() {
 	cfg, err := loadConfig()
 	if err != nil { log.Fatal(err) }
@@ -246,6 +425,9 @@ func main() {
 		log.Fatal("TLS_CERT_FILE and TLS_KEY_FILE are required when daemon is not bound to loopback")
 	}
 	handler := &app{cfg:cfg}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go heartbeatLoop(ctx, cfg)
 	server := &http.Server{
 		Addr: cfg.Listen, Handler: handler.routes(),
 		ReadHeaderTimeout: 5*time.Second, ReadTimeout: 10*time.Second,
@@ -253,8 +435,11 @@ func main() {
 		MaxHeaderBytes: 8192,
 	}
 	log.Printf("ZY4 Nexus node daemon listening on %s", cfg.Listen)
+	var serveErr error
 	if cfg.Listen == "127.0.0.1:4080" {
-		log.Fatal(server.ListenAndServe())
+		serveErr = server.ListenAndServe()
+	} else {
+		serveErr = server.ListenAndServeTLS(os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE"))
 	}
-	log.Fatal(server.ListenAndServeTLS(os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE")))
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) { log.Fatal(serveErr) }
 }
