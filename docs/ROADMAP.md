@@ -39,7 +39,7 @@ Features are marked complete only when they have real persistence, authorization
 - [ ] Server create, reinstall, suspend, delete
 - [ ] Console streaming and command execution
 - [ ] File operations with path and permission safeguards
-- [ ] Ports, allocations, startup variables and templates
+- [x] TCP/UDP port allocations with per-node uniqueness\n- [x] Persistent named data volumes for servers\n- [ ] Startup variables and templates
 
 ## Operations
 - [ ] Backups, restore and scheduled tasks
