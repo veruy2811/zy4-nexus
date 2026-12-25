@@ -1,9 +1,15 @@
 'use strict';
 
 const http = require('node:http');
+const crypto = require('node:crypto');
+const { loadConfig } = require('./config');
+const { getPool, closePool } = require('./db');
+const { migrate } = require('./migrate');
+const { hashPassword, verifyPassword, signAccessToken, verifyAccessToken } = require('./security');
 
-const port = Number(process.env.PORT || 4000);
-const host = process.env.HOST || '0.0.0.0';
+const config = loadConfig();
+const rateBuckets = new Map();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function send(res, status, body) {
   const payload = JSON.stringify(body);
@@ -11,46 +17,223 @@ function send(res, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff'
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'"
   });
   res.end(payload);
 }
 
-const server = http.createServer((req, res) => {
-  if (req.method === 'GET' && req.url === '/health') {
-    return send(res, 200, {
-      status: 'ok',
-      service: 'zy4-nexus-api',
-      version: process.env.ZY4_NEXUS_VERSION || '0.1.0',
-      timestamp: new Date().toISOString()
-    });
+function rateLimit(req, res, bucket, limit, windowMs) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || 'unknown';
+  const key = bucket + ':' + ip;
+  const now = Date.now();
+  let entry = rateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) entry = { count: 0, resetAt: now + windowMs };
+  entry.count += 1;
+  rateBuckets.set(key, entry);
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+  }
+  if (entry.count > limit) {
+    res.setHeader('retry-after', String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000))));
+    send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } });
+    return false;
+  }
+  return true;
+}
+
+async function readJson(req) {
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') {
+    const error = new Error('Content-Type must be application/json');
+    error.status = 415;
+    throw error;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > config.bodyLimitBytes) {
+      const error = new Error('Request body is too large');
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('JSON body must be an object');
+    return parsed;
+  } catch {
+    const error = new Error('Invalid JSON body');
+    error.status = 400;
+    throw error;
+  }
+}
+
+function bearer(req) {
+  const value = req.headers.authorization || '';
+  const match = /^Bearer ([A-Za-z0-9._-]+)$/.exec(value);
+  return match ? match[1] : null;
+}
+
+async function authenticate(req) {
+  const token = bearer(req);
+  if (!token) return null;
+  const claims = verifyAccessToken(token, config.jwtSecret);
+  if (!claims) return null;
+  const result = await getPool().query(
+    'SELECT id, email, display_name, role, status, token_version, created_at FROM users WHERE id = $1',
+    [claims.sub]
+  );
+  const user = result.rows[0];
+  if (!user || user.status !== 'active' || user.token_version !== claims.ver) return null;
+  return user;
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.display_name,
+    role: user.role,
+    createdAt: user.created_at
+  };
+}
+
+async function audit(actorId, action, targetId, req) {
+  await getPool().query(
+    'INSERT INTO audit_logs(actor_user_id, action, target_type, target_id, ip_address) VALUES ($1, $2, $3, $4, $5)',
+    [actorId, action, 'user', targetId || null, req.socket.remoteAddress || null]
+  );
+}
+
+async function route(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/health') {
+    return send(res, 200, { status: 'ok', service: 'zy4-nexus-api', version: process.env.ZY4_NEXUS_VERSION || '0.2.0', timestamp: new Date().toISOString() });
+  }
+  if (req.method === 'GET' && url.pathname === '/ready') {
+    await getPool().query('SELECT 1');
+    return send(res, 200, { status: 'ready', checks: { postgres: 'ok' } });
+  }
+  if (req.method === 'GET' && url.pathname === '/') {
+    return send(res, 200, { name: 'ZY4 Nexus API', version: process.env.ZY4_NEXUS_VERSION || '0.2.0', endpoints: ['/health', '/ready', '/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/me', '/api/v1/auth/logout'] });
   }
 
-  if (req.method === 'GET' && req.url === '/ready') {
-    // Database/cache readiness checks will be wired in with the persistence layer.
-    return send(res, 200, { status: 'ready', checks: { bootstrap: 'ok' } });
+  if (req.method === 'POST' && url.pathname === '/api/v1/auth/register') {
+    if (!rateLimit(req, res, 'register', 5, 15 * 60 * 1000)) return;
+    const body = await readJson(req);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!EMAIL_RE.test(email) || email.length > 254) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'A valid email address is required.' } });
+    if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Name must be 2–80 characters.' } });
+    if (password.length < 12 || password.length > 128) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Password must be 12–128 characters.' } });
+
+    const pool = getPool();
+    const client = await pool.connect();
+    let user;
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('zy4-nexus-first-user'))");
+      const count = await client.query('SELECT COUNT(*)::int AS total FROM users');
+      const role = count.rows[0].total === 0 ? 'admin' : 'user';
+      const id = crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      const inserted = await client.query(
+        'INSERT INTO users(id,email,display_name,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id,email,display_name,role,status,token_version,created_at',
+        [id, email, name, passwordHash, role]
+      );
+      user = inserted.rows[0];
+      await client.query(
+        'INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,ip_address) VALUES($1,$2,$3,$4,$5)',
+        [id, 'auth.register', 'user', id, req.socket.remoteAddress || null]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if (error.code === '23505') return send(res, 409, { error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' } });
+      throw error;
+    } finally { client.release(); }
+    const token = signAccessToken(user, config.jwtSecret, config.tokenTtlSeconds);
+    return send(res, 201, { data: { user: publicUser(user), accessToken: token, tokenType: 'Bearer', expiresIn: config.tokenTtlSeconds } });
   }
 
-  if (req.method === 'GET' && req.url === '/') {
-    return send(res, 200, {
-      name: 'ZY4 Nexus API',
-      version: process.env.ZY4_NEXUS_VERSION || '0.1.0',
-      docs: 'API documentation is not published yet.'
-    });
+  if (req.method === 'POST' && url.pathname === '/api/v1/auth/login') {
+    if (!rateLimit(req, res, 'login', 10, 15 * 60 * 1000)) return;
+    const body = await readJson(req);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!EMAIL_RE.test(email) || password.length > 128) return send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Email or password format is invalid.' } });
+    const result = await getPool().query(
+      'SELECT id,email,display_name,password_hash,role,status,token_version,created_at FROM users WHERE LOWER(email) = $1',
+      [email]
+    );
+    const user = result.rows[0];
+    const valid = await verifyPassword(password, user ? user.password_hash : 'invalid');
+    if (!user || !valid || user.status !== 'active') return send(res, 401, { error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } });
+    const token = signAccessToken(user, config.jwtSecret, config.tokenTtlSeconds);
+    await audit(user.id, 'auth.login', user.id, req);
+    return send(res, 200, { data: { user: publicUser(user), accessToken: token, tokenType: 'Bearer', expiresIn: config.tokenTtlSeconds } });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/v1/auth/me') {
+    const user = await authenticate(req);
+    if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    return send(res, 200, { data: { user: publicUser(user) } });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/v1/auth/logout') {
+    const user = await authenticate(req);
+    if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    await getPool().query('UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1', [user.id]);
+    await audit(user.id, 'auth.logout', user.id, req);
+    return send(res, 200, { data: { loggedOut: true } });
   }
 
   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Route not found' } });
-});
-
-server.listen(port, host, () => {
-  console.log(`ZY4 Nexus API listening on ${host}:${port}`);
-});
-
-function shutdown(signal) {
-  console.log(`Received ${signal}; shutting down`);
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 10000).unref();
 }
 
+const server = http.createServer(async (req, res) => {
+  try {
+    await route(req, res);
+  } catch (error) {
+    if (res.headersSent) return res.destroy();
+    const status = Number.isInteger(error.status) ? error.status : 500;
+    if (status >= 500) console.error('Request failed:', error.message);
+    send(res, status, { error: { code: status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST', message: status >= 500 ? 'An internal error occurred.' : error.message } });
+  }
+});
+
+async function start() {
+  await migrate();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.port, config.host, resolve);
+  });
+  console.log(`ZY4 Nexus API listening on ${config.host}:${config.port}`);
+}
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}; shutting down`);
+  const force = setTimeout(() => process.exit(1), 10000);
+  force.unref();
+  server.close(async () => {
+    try { await closePool(); process.exit(0); }
+    catch (error) { console.error('Shutdown error:', error.message); process.exit(1); }
+  });
+}
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+
+start().catch((error) => {
+  console.error('Startup failed:', error.message);
+  process.exit(1);
+});
