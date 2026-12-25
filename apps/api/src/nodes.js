@@ -174,19 +174,32 @@ async function handleAdminNodeRoute(req, res, url, admin, helpers) {
       return true;
     }
     const next = body.status === 'active' ? 'pending' : 'disabled';
-    const result = await getPool().query(
-      'UPDATE nodes SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
-      [next, id]
-    );
-    if (!result.rowCount) {
-      helpers.send(res, 404, { error: { code: 'NODE_NOT_FOUND', message: 'Node not found.' } });
-      return true;
+    const client = await getPool().connect();
+    let changed;
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        'UPDATE nodes SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+        [next, id]
+      );
+      if (!result.rowCount) {
+        await client.query('ROLLBACK');
+        helpers.send(res, 404, { error: { code: 'NODE_NOT_FOUND', message: 'Node not found.' } });
+        return true;
+      }
+      await client.query(
+        "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.node_status_changed','node',$2,$3::jsonb)",
+        [admin.id, id, JSON.stringify({ status: body.status })]
+      );
+      await client.query('COMMIT');
+      changed = result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await getPool().query(
-      "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.node_status_changed','node',$2,$3::jsonb)",
-      [admin.id, id, JSON.stringify({ status: body.status })]
-    );
-    helpers.send(res, 200, { data: { node: publicNode(result.rows[0]) } });
+    helpers.send(res, 200, { data: { node: publicNode(changed) } });
     return true;
   }
   return false;
