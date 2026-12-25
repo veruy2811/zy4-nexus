@@ -230,6 +230,7 @@ func (a *app) routes() http.Handler {
 	}))
 	mux.HandleFunc("POST /v1/containers/{name}/start", a.containerAction("start"))
 	mux.HandleFunc("POST /v1/containers/{name}/stop", a.containerAction("stop"))
+	mux.HandleFunc("POST /v1/containers/{name}/restart", a.containerAction("restart"))
 	mux.HandleFunc("DELETE /v1/containers/{name}", a.containerAction("rm"))
 	return mux
 }
