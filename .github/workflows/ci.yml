@@ -12,11 +12,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --package-lock-only --ignore-scripts
+      - run: npm ci
         working-directory: apps/api
-      - run: npm install --ignore-scripts
-        working-directory: apps/api
-      - run: npm test
+      - run: JWT_ACCESS_SECRET=$(openssl rand -hex 32) npm test
         working-directory: apps/api
       - run: node --check src/server.js
         working-directory: apps/api
+  node-daemon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - run: go test ./...
+        working-directory: services/daemon
+      - run: go vet ./...
+        working-directory: services/daemon
