@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { loadConfig } = require('./config');
 const { getPool, closePool } = require('./db');
 const { migrate } = require('./migrate');
+const { heartbeat: nodeHeartbeat, handleAdminNodeRoute } = require('./nodes');
 const { hashPassword, verifyPassword, signAccessToken, verifyAccessToken } = require('./security');
 
 const config = loadConfig();
@@ -195,10 +196,16 @@ async function route(req, res) {
     return send(res, 200, { data: { loggedOut: true } });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/v1/node/heartbeat') {
+    return nodeHeartbeat(req, res, { send, readJson });
+  }
+
   if (url.pathname.startsWith('/api/v1/admin/')) {
     const admin = await authenticate(req);
     if (!admin) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
     if (admin.role !== 'admin') return send(res, 403, { error: { code: 'FORBIDDEN', message: 'Administrator access is required.' } });
+
+    if (await handleAdminNodeRoute(req, res, url, admin, { send, readJson })) return;
 
     if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') {
       const page = Math.max(1, Math.min(100000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
