@@ -1,0 +1,193 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { getPool } = require('./db');
+const { decryptToken } = require('./nodes');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SERVER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
+const IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,127}(:[a-zA-Z0-9_.-]{1,64})?$/;
+
+function publicServer(row) {
+  return {
+    id: row.id,
+    identifier: row.identifier,
+    name: row.name,
+    nodeId: row.node_id,
+    ownerId: row.owner_id,
+    image: row.image,
+    memoryMb: row.memory_mb,
+    cpuLimit: Number(row.cpu_limit),
+    status: row.status,
+    containerId: row.container_id,
+    lastError: row.last_error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+async function callDaemon(node, token, path, method = 'GET', payload) {
+  const base = new URL(node.fqdn);
+  if (base.protocol !== 'https:' || base.username || base.password) throw new Error('Node endpoint must use HTTPS');
+  const url = new URL(path, base);
+  const response = await fetch(url, {
+    method,
+    headers: {
+      authorization: 'Bearer ' + token,
+      ...(payload ? { 'content-type': 'application/json' } : {})
+    },
+    body: payload ? JSON.stringify(payload) : undefined,
+    signal: AbortSignal.timeout(120000),
+    redirect: 'error'
+  });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Node daemon returned invalid JSON'); }
+  if (!response.ok) {
+    const error = new Error('Node daemon request failed with HTTP ' + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function getNodeForControl(nodeId) {
+  const result = await getPool().query(
+    "SELECT id, fqdn, token_ciphertext, status FROM nodes WHERE id = $1 AND status = 'online'",
+    [nodeId]
+  );
+  const node = result.rows[0];
+  if (!node) return null;
+  if (!node.token_ciphertext) throw new Error('Node token must be rotated before remote control can be enabled');
+  return { ...node, token: decryptToken(node.token_ciphertext) };
+}
+
+async function handleUserServerRoute(req, res, url, user, helpers) {
+  if (req.method === 'GET' && url.pathname === '/api/v1/servers') {
+    const result = await getPool().query(
+      'SELECT * FROM servers WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 200',
+      [user.id]
+    );
+    helpers.send(res, 200, { data: { servers: result.rows.map(publicServer) } });
+    return true;
+  }
+
+  const action = /^\/api\/v1\/servers\/([0-9a-f-]{36})\/(start|stop|delete)$/.exec(url.pathname);
+  if (req.method === 'POST' && action) {
+    const id = action[1];
+    if (!UUID_RE.test(id)) {
+      helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Invalid server ID.' } });
+      return true;
+    }
+    const result = await getPool().query(
+      'SELECT s.*, n.fqdn, n.token_ciphertext, n.status AS node_status FROM servers s JOIN nodes n ON n.id = s.node_id WHERE s.id = $1 AND s.owner_id = $2',
+      [id, user.id]
+    );
+    const server = result.rows[0];
+    if (!server) {
+      helpers.send(res, 404, { error: { code: 'SERVER_NOT_FOUND', message: 'Server not found.' } });
+      return true;
+    }
+    if (server.node_status !== 'online' || !server.token_ciphertext || !server.container_id) {
+      helpers.send(res, 409, { error: { code: 'NODE_UNAVAILABLE', message: 'The server node is not available.' } });
+      return true;
+    }
+    let token;
+    try { token = decryptToken(server.token_ciphertext); }
+    catch { helpers.send(res, 503, { error: { code: 'NODE_CONTROL_UNAVAILABLE', message: 'Node control credentials are unavailable.' } }); return true; }
+    const operation = action[2];
+    try {
+      if (operation === 'delete') {
+        await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier), 'DELETE');
+        await getPool().query('DELETE FROM servers WHERE id = $1 AND owner_id = $2', [id, user.id]);
+        helpers.send(res, 200, { data: { deleted: true, id } });
+        return true;
+      }
+      const result = await callDaemon({ fqdn: server.fqdn }, token, '/v1/containers/' + encodeURIComponent(server.identifier) + '/' + operation, 'POST');
+      const status = operation === 'start' ? 'running' : 'stopped';
+      const updated = await getPool().query(
+        'UPDATE servers SET status = $1, last_error = NULL, updated_at = NOW() WHERE id = $2 RETURNING *',
+        [status, id]
+      );
+      helpers.send(res, 200, { data: { server: publicServer(updated.rows[0]), daemon: result } });
+      return true;
+    } catch (error) {
+      await getPool().query("UPDATE servers SET status = 'error', last_error = $1, updated_at = NOW() WHERE id = $2", [error.message.slice(0, 500), id]);
+      helpers.send(res, 502, { error: { code: 'NODE_OPERATION_FAILED', message: 'The node could not complete the requested operation.' } });
+      return true;
+    }
+  }
+  return false;
+}
+
+async function handleAdminServerRoute(req, res, url, admin, helpers) {
+  if (req.method === 'GET' && url.pathname === '/api/v1/admin/servers') {
+    const result = await getPool().query('SELECT * FROM servers ORDER BY created_at DESC LIMIT 200');
+    helpers.send(res, 200, { data: { servers: result.rows.map(publicServer) } });
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/v1/admin/servers') {
+    const body = await helpers.readJson(req);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const ownerId = typeof body.ownerId === 'string' ? body.ownerId : '';
+    const nodeId = typeof body.nodeId === 'string' ? body.nodeId : '';
+    const image = typeof body.image === 'string' ? body.image : '';
+    const memoryMb = body.memoryMb;
+    const cpuLimit = body.cpuLimit;
+    if (Object.keys(body).some((key) => !['name','ownerId','nodeId','image','memoryMb','cpuLimit'].includes(key)) ||
+        !SERVER_NAME_RE.test(name) || !UUID_RE.test(ownerId) || !UUID_RE.test(nodeId) ||
+        !IMAGE_RE.test(image) || !Number.isInteger(memoryMb) || memoryMb < 256 || memoryMb > 8192 ||
+        typeof cpuLimit !== 'number' || !Number.isFinite(cpuLimit) || cpuLimit < 0.25 || cpuLimit > 4) {
+      helpers.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Invalid server name, owner, node, image, or resource limits.' } });
+      return true;
+    }
+
+    const owner = await getPool().query("SELECT id FROM users WHERE id = $1 AND status = 'active'", [ownerId]);
+    if (!owner.rowCount) {
+      helpers.send(res, 404, { error: { code: 'OWNER_NOT_FOUND', message: 'Active server owner not found.' } });
+      return true;
+    }
+    let node;
+    try { node = await getNodeForControl(nodeId); }
+    catch (error) {
+      helpers.send(res, 503, { error: { code: 'NODE_CONTROL_UNAVAILABLE', message: error.message } });
+      return true;
+    }
+    if (!node) {
+      helpers.send(res, 409, { error: { code: 'NODE_OFFLINE', message: 'Select an online node.' } });
+      return true;
+    }
+
+    const id = crypto.randomUUID();
+    const identifier = 'zy4-' + crypto.randomBytes(8).toString('hex');
+    const inserted = await getPool().query(
+      "INSERT INTO servers(id,owner_id,node_id,identifier,name,image,memory_mb,cpu_limit,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending') RETURNING *",
+      [id, ownerId, nodeId, identifier, name, image, memoryMb, cpuLimit]
+    );
+    try {
+      const daemon = await callDaemon(node, node.token, '/v1/containers', 'POST', {
+        name: identifier, image, memoryMb, cpus: cpuLimit
+      });
+      const updated = await getPool().query(
+        "UPDATE servers SET container_id = $1, status = 'running', last_error = NULL, updated_at = NOW() WHERE id = $2 RETURNING *",
+        [String(daemon.id || '').slice(0, 128), id]
+      );
+      await getPool().query(
+        "INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.server_created','server',$2,$3::jsonb)",
+        [admin.id, id, JSON.stringify({ ownerId, nodeId, image, memoryMb, cpuLimit })]
+      );
+      helpers.send(res, 201, { data: { server: publicServer(updated.rows[0]) } });
+    } catch (error) {
+      await getPool().query(
+        "UPDATE servers SET status = 'error', last_error = $1, updated_at = NOW() WHERE id = $2",
+        [error.message.slice(0, 500), id]
+      );
+      helpers.send(res, 502, { error: { code: 'SERVER_CREATE_FAILED', message: 'The node could not create the container. The failed server record was retained for diagnosis.', serverId: id } });
+    }
+    return true;
+  }
+  return false;
+}
+
+module.exports = { handleUserServerRoute, handleAdminServerRoute, callDaemon };
