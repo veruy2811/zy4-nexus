@@ -66,7 +66,7 @@ The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on
 - `POST /api/v1/servers/{id}/start`, `/stop`, and `/restart` — control an owned server
 - `POST /api/v1/servers/{id}/delete` — delete the managed container and its panel record
 
-Server provisioning currently supports only images explicitly allowlisted on the selected node and conservative resource caps. It does not yet provide ports, persistent game data volumes, startup variables, console streaming, or file management.
+Server provisioning supports exact allowlisted images, conservative resource caps, transactional TCP/UDP port reservations, and a Docker named data volume mounted at `/home/container`. The data volume survives stop/start and is deleted when the server is deleted. Startup variables, console streaming, and file management are still pending.
 
 ## Development and tests
 
