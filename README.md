@@ -63,7 +63,7 @@ The daemon sends a heartbeat immediately and every 30 seconds. Keep port 4080 on
 - `GET /api/v1/servers` — list servers owned by the authenticated user
 - `POST /api/v1/admin/servers` — create a server for an active user on an online node; accepts `ownerId`, `nodeId`, `name`, `image`, `memoryMb`, and `cpuLimit`
 - `GET /api/v1/admin/servers` — administrator server listing
-- `POST /api/v1/servers/{id}/start` and `/stop` — control an owned server
+- `POST /api/v1/servers/{id}/start`, `/stop`, and `/restart` — control an owned server
 - `POST /api/v1/servers/{id}/delete` — delete the managed container and its panel record
 
 Server provisioning currently supports only images explicitly allowlisted on the selected node and conservative resource caps. It does not yet provide ports, persistent game data volumes, startup variables, console streaming, or file management.
