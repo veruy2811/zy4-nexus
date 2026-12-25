@@ -235,7 +235,7 @@ func (a *app) routes() http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		if _, err := docker(ctx, "volume", "create", "--name", body.VolumeName); err != nil {
+		if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", "--name", body.VolumeName); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"persistent volume creation failed"})
 			return
 		}
@@ -263,7 +263,30 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /v1/containers/{name}/stop", a.containerAction("stop"))
 	mux.HandleFunc("POST /v1/containers/{name}/restart", a.containerAction("restart"))
 	mux.HandleFunc("DELETE /v1/containers/{name}", a.containerAction("rm"))
+	mux.HandleFunc("DELETE /v1/volumes/{name}", a.volumeDelete())
 	return mux
+}
+
+func (a *app) volumeDelete() http.HandlerFunc {
+	return a.authenticate(func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !namePattern.MatchString(name) || !strings.HasPrefix(name, "zy4-data-") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid managed volume name"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		labels, err := docker(ctx, "volume", "inspect", "--format", "{{ index .Labels \"zy4.nexus.managed\" }}", name)
+		if err != nil || strings.TrimSpace(string(labels)) != "true" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error":"managed volume not found"})
+			return
+		}
+		if _, err := docker(ctx, "volume", "rm", name); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error":"volume is still in use or could not be removed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"name":name,"deleted": "true"})
+	})
 }
 
 func (a *app) containerAction(action string) http.HandlerFunc {
