@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -111,7 +112,8 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method not allowed"})
 		return false
 	}
-	if r.Header.Get("Content-Type") != "application/json" {
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+	if contentType != "application/json" {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error":"application/json required"})
 		return false
 	}
@@ -123,7 +125,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		return false
 	}
 	var extra any
-	if err := decoder.Decode(&extra); err == nil {
+	if err := decoder.Decode(&extra); err != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"request must contain exactly one JSON object"})
 		return false
 	}
