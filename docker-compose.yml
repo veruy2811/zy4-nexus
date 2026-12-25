@@ -7,9 +7,11 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: ${NODE_ENV:-production}
-      ZY4_NEXUS_VERSION: ${ZY4_NEXUS_VERSION:-0.1.0}
+      ZY4_NEXUS_VERSION: ${ZY4_NEXUS_VERSION:-0.2.0}
       PORT: 4000
       HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-zy4nexus}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zy4nexus}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000"
     networks:
@@ -17,13 +19,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 20s
 
   web:
     build:
@@ -34,7 +35,8 @@ services:
     networks:
       - control
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
