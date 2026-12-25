@@ -12,6 +12,7 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://${POSTGRES_USER:-zy4nexus}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zy4nexus}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      NODE_TOKEN_ENCRYPTION_KEY: ${NODE_TOKEN_ENCRYPTION_KEY:?Set NODE_TOKEN_ENCRYPTION_KEY in .env}
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000"
     networks:
