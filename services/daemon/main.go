@@ -34,11 +34,19 @@ type app struct {
 	cfg config
 }
 
+type portMapping struct {
+	HostPort int `json:"hostPort"`
+	ContainerPort int `json:"containerPort"`
+	Protocol string `json:"protocol"`
+}
+
 type createRequest struct {
 	Name   string  `json:"name"`
 	Image  string  `json:"image"`
 	Memory int64   `json:"memoryMb"`
 	CPUs   float64 `json:"cpus"`
+	VolumeName string `json:"volumeName"`
+	Ports []portMapping `json:"ports"`
 }
 
 var (
@@ -211,8 +219,26 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"requested resources exceed node policy"})
 			return
 		}
+		if !namePattern.MatchString(body.VolumeName) || len(body.Ports) > 16 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume or port mapping"})
+			return
+		}
+		seenPorts := make(map[string]bool)
+		for _, port := range body.Ports {
+			key := fmt.Sprintf("%d/%s", port.HostPort, port.Protocol)
+			if port.HostPort < 1024 || port.HostPort > 65535 || port.ContainerPort < 1 || port.ContainerPort > 65535 ||
+				(port.Protocol != "tcp" && port.Protocol != "udp") || seenPorts[key] {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid or duplicate port mapping"})
+				return
+			}
+			seenPorts[key] = true
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
+		if _, err := docker(ctx, "volume", "create", "--name", body.VolumeName); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"persistent volume creation failed"})
+			return
+		}
 		args := []string{"run", "-d", "--name", body.Name,
 			"--label", "zy4.nexus.managed=true",
 			"--label", "zy4.nexus.name=" + body.Name,
@@ -220,13 +246,18 @@ func (a *app) routes() http.Handler {
 			"--cpus", strconv.FormatFloat(body.CPUs, 'f', 2, 64),
 			"--pids-limit", "256",
 			"--restart", "unless-stopped",
-			body.Image}
+			"--mount", "type=volume,src=" + body.VolumeName + ",dst=/home/container"}
+		for _, port := range body.Ports {
+			args = append(args, "--publish", fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol))
+		}
+		args = append(args, body.Image)
 		out, err := docker(ctx, args...)
 		if err != nil {
+			_, _ = docker(context.Background(), "volume", "rm", body.VolumeName)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"container creation failed"})
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"id":strings.TrimSpace(string(out)),"name":body.Name,"status":"created"})
+		writeJSON(w, http.StatusCreated, map[string]string{"id":strings.TrimSpace(string(out)),"name":body.Name,"volumeName":body.VolumeName,"status":"created"})
 	}))
 	mux.HandleFunc("POST /v1/containers/{name}/start", a.containerAction("start"))
 	mux.HandleFunc("POST /v1/containers/{name}/stop", a.containerAction("stop"))
