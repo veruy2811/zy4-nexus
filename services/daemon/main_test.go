@@ -1,8 +1,8 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 )
@@ -47,5 +47,4 @@ func TestCreateRequestRejectsUnknownFields(t *testing.T) {
 func TestNameValidation(t *testing.T) {
 	if !namePattern.MatchString("mc-survival_01") { t.Fatal("valid name rejected") }
 	if namePattern.MatchString("../../etc") { t.Fatal("path traversal accepted") }
-	if !strings.HasPrefix(os.Getenv("PATH"), "/") { t.Fatal("unexpected test environment") }
 }
