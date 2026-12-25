@@ -26,8 +26,8 @@ Features are marked complete only when they have real persistence, authorization
 - [ ] Admin management, safe last-admin protection, audit viewer
 
 ## Compute orchestration
-- [ ] Secure node enrollment and node heartbeat
-- [ ] Isolated node daemon (Go)
+- [x] Initial standalone node daemon with token auth, TLS enforcement, image allowlist, and resource caps\n- [x] Managed-container list/create/start/stop/delete endpoints\n- [ ] Secure panel-to-node enrollment and node heartbeat
+- [x] Isolated node daemon (Go) — initial standalone implementation
 - [ ] Docker container lifecycle and resource enforcement
 - [ ] Server create, reinstall, suspend, delete
 - [ ] Console streaming and command execution
