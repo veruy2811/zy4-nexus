@@ -56,6 +56,28 @@ Only regular users can currently be suspended/reactivated through this endpoint.
 
 Node tokens are shown once. The API stores a SHA-256 verifier and an AES-256-GCM encrypted control credential. Set `NODE_TOKEN_ENCRYPTION_KEY` to a random 32-byte hexadecimal key and back it up securely. Existing nodes created before encrypted storage must have their token rotated before remote server provisioning.
 
+## Server templates
+
+- `GET /api/v1/templates` — list enabled templates and their variable schemas
+- `GET /api/v1/admin/templates` — administrator template list
+- `POST /api/v1/admin/templates` — create a template with an exact image reference and validated environment schema
+
+Example template body:
+
+```json
+{
+  "name": "Minecraft Java",
+  "description": "Java edition dedicated server",
+  "image": "itzg/minecraft-server:java21",
+  "environmentSchema": [
+    { "key": "EULA", "label": "Accept EULA", "required": true, "options": ["TRUE","FALSE"] },
+    { "key": "VERSION", "label": "Minecraft version", "required": false, "defaultValue": "LATEST" }
+  ]
+}
+```
+
+The node daemon must separately allow each environment key through `ALLOWED_ENV_KEYS`. Values are passed as Docker environment arguments; no arbitrary command or host mount is accepted.
+
 ## Server management
 
 - `GET /api/v1/servers` — list servers owned by the authenticated user
@@ -73,7 +95,8 @@ Provision body:
   "ownerId": "user-uuid",
   "nodeId": "node-uuid",
   "name": "My Game Server",
-  "image": "example/game-server:latest",
+  "templateId": "template-uuid",
+  "environment": { "EULA": "TRUE", "VERSION": "LATEST" },
   "memoryMb": 2048,
   "cpuLimit": 1,
   "ports": [
