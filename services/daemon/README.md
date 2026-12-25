@@ -13,15 +13,22 @@ The node daemon is the only component intended to invoke Docker operations. The 
 
 All `/v1/*` endpoints require `Authorization: Bearer <NODE_TOKEN>`.
 
-Create body:
+## Node heartbeat
 
-```json
-{ "name": "mc-survival-01", "image": "itzg/minecraft-server:java21", "memoryMb": 2048, "cpus": 1.5 }
-```
+When both `CONTROL_PLANE_URL` and `NODE_ID` are configured, the daemon sends an authenticated heartbeat immediately and every 30 seconds:
+
+- daemon and Docker version
+- host CPU core count
+- host total and available memory (Linux `/proc/meminfo`)
+- count of ZY4-managed containers
+
+The heartbeat target should be `https://panel.example.com/api/v1/node/heartbeat`. TLS certificate validation uses Go's normal system trust store; do not disable it.
 
 ## Configuration
 
-- `NODE_TOKEN`: required, at least 48 characters.
+- `NODE_TOKEN`: required, at least 48 characters. The panel generates a 64-character token and shows it once.
+- `NODE_ID`: optional UUID returned by the panel's node enrollment endpoint; required with `CONTROL_PLANE_URL`.
+- `CONTROL_PLANE_URL`: optional HTTPS heartbeat endpoint; required with `NODE_ID`.
 - `ALLOWED_IMAGES`: comma-separated exact image references. No wildcard support.
 - `MAX_MEMORY_MB`: maximum per-container memory, default 8192.
 - `MAX_CPUS`: maximum per-container CPU quota, default 4.
