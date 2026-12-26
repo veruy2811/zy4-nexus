@@ -13,7 +13,7 @@ Self-hosted game-server hosting platform. Original control-plane architecture, M
 - Responsive browser UI with authenticated session, user server dashboard, start/stop/restart controls, node enrollment, Egg import and basic admin server provisioning
 - Scrypt password hashing, signed access tokens and process-local rate limits
 - Audit records and administrator user management
-- Node enrollment, encrypted node control credentials and authenticated heartbeat
+- Node enrollment, encrypted node control credentials, authenticated heartbeat and per-node Docker image approval records
 - Go node daemon with image allowlist, resource limits and managed container operations
 - Administrator server provisioning and user-owned server lifecycle
 - TCP/UDP port allocations, persistent Docker volumes and validated startup templates
