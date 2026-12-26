@@ -46,6 +46,36 @@ async function handleAdminNodeRoute(req,res,url,admin,h){
   catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
   h.send(res,200,{data:{node:publicNode(row)}});return true;
  }
+
+ const imagesMatch=/^\/api\/v1\/admin\/nodes\/([0-9a-f-]{36})\/images$/.exec(url.pathname);
+ if(imagesMatch){
+  const nodeId=imagesMatch[1];if(!UUID_RE.test(nodeId)){h.send(res,400,{error:{code:'VALIDATION_ERROR',message:'Invalid node ID.'}});return true;}
+  const exists=await getPool().query('SELECT id FROM nodes WHERE id=$1',[nodeId]);if(!exists.rowCount){h.send(res,404,{error:{code:'NODE_NOT_FOUND',message:'Node not found.'}});return true;}
+  if(req.method==='GET'){
+   const r=await getPool().query('SELECT id,image,created_at FROM node_image_approvals WHERE node_id=$1 ORDER BY image',[nodeId]);
+   h.send(res,200,{data:{images:r.rows.map(x=>({id:x.id,image:x.image,approvedAt:x.created_at,daemonAllowlistRequired:true}))}});return true;
+  }
+  if(req.method==='POST'){
+   const b=await h.readJson(req),image=typeof b.image==='string'?b.image.trim():'';
+   const IMAGE_RE=/^[a-z0-9][a-z0-9._/-]{0,150}(:[a-zA-Z0-9_.-]{1,64})?(?:@sha256:[a-f0-9]{64})?$/;
+   if(Object.keys(b).some(k=>k!=='image')||!IMAGE_RE.test(image)||image.includes('..')||image.includes('://')||image.startsWith('/')||image.includes('//')){
+    h.send(res,400,{error:{code:'INVALID_IMAGE',message:'Provide an exact Docker image reference, optionally pinned by sha256 digest.'}});return true;
+   }
+   const id=crypto.randomUUID();
+   try{await getPool().query('INSERT INTO node_image_approvals(id,node_id,image,approved_by) VALUES($1,$2,$3,$4)',[id,nodeId,image,admin.id]);}
+   catch(e){if(e.code==='ER_DUP_ENTRY'){h.send(res,409,{error:{code:'IMAGE_ALREADY_APPROVED',message:'This image is already approved for the node.'}});return true;}throw e;}
+   await getPool().query("INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,metadata) VALUES($1,'admin.node_image_approved','node',$2,$3)",[admin.id,nodeId,JSON.stringify({image})]);
+   h.send(res,201,{data:{id,nodeId,image,approved:true,daemonAllowlistRequired:true}});return true;
+  }
+ }
+ const revokeMatch=/^\/api\/v1\/admin\/nodes\/([0-9a-f-]{36})\/images\/([0-9a-f-]{36})$/.exec(url.pathname);
+ if(req.method==='DELETE'&&revokeMatch){
+  const [,nodeId,imageId]=revokeMatch;if(!UUID_RE.test(nodeId)||!UUID_RE.test(imageId)){h.send(res,400,{error:{code:'VALIDATION_ERROR',message:'Invalid node or image ID.'}});return true;}
+  const r=await getPool().query('DELETE FROM node_image_approvals WHERE id=$1 AND node_id=$2',[imageId,nodeId]);
+  if(!r.rowCount){h.send(res,404,{error:{code:'IMAGE_APPROVAL_NOT_FOUND',message:'Image approval not found.'}});return true;}
+  await getPool().query("INSERT INTO audit_logs(actor_user_id,action,target_type,target_id) VALUES($1,'admin.node_image_revoked','node',$2)",[admin.id,nodeId]);
+  h.send(res,200,{data:{revoked:true,imageApprovalId:imageId}});return true;
+ }
  return false;
 }
 module.exports={heartbeat,handleAdminNodeRoute,tokenHash,makeToken,validNodeUrl,decryptToken,encryptToken};
