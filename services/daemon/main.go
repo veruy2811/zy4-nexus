@@ -282,12 +282,50 @@ func (a *app) routes() http.Handler {
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"id":strings.TrimSpace(string(out)),"name":body.Name,"volumeName":body.VolumeName,"status":"created"})
 	}))
+	mux.HandleFunc("GET /v1/containers/{name}/logs", a.containerLogs())
 	mux.HandleFunc("POST /v1/containers/{name}/start", a.containerAction("start"))
 	mux.HandleFunc("POST /v1/containers/{name}/stop", a.containerAction("stop"))
 	mux.HandleFunc("POST /v1/containers/{name}/restart", a.containerAction("restart"))
 	mux.HandleFunc("DELETE /v1/containers/{name}", a.containerAction("rm"))
 	mux.HandleFunc("DELETE /v1/volumes/{name}", a.volumeDelete())
 	return mux
+}
+
+func (a *app) containerLogs() http.HandlerFunc {
+	return a.authenticate(func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !namePattern.MatchString(name) || !strings.HasPrefix(name, "zy4-") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid managed container name"})
+			return
+		}
+		checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer checkCancel()
+		labels, err := docker(checkCtx, "inspect", "--format", "{{ index .Config.Labels \\"zy4.nexus.managed\\" }}", name)
+		if err != nil || strings.TrimSpace(string(labels)) != "true" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error":"managed container not found"})
+			return
+		}
+		tail := 100
+		if raw := r.URL.Query().Get("tail"); raw != "" {
+			n, parseErr := strconv.Atoi(raw)
+			if parseErr != nil || n < 1 || n > 500 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error":"tail must be between 1 and 500"})
+				return
+			}
+			tail = n
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+		cmd := exec.CommandContext(r.Context(), "docker", "logs", "--follow", "--tail", strconv.Itoa(tail), name)
+		cmd.Stdout = w
+		cmd.Stderr = w
+		if err := cmd.Run(); err != nil && r.Context().Err() == nil {
+			log.Printf("container log stream ended for %s: %v", name, err)
+		}
+	})
 }
 
 func (a *app) volumeDelete() http.HandlerFunc {
@@ -431,7 +469,8 @@ func main() {
 	server := &http.Server{
 		Addr: cfg.Listen, Handler: handler.routes(),
 		ReadHeaderTimeout: 5*time.Second, ReadTimeout: 10*time.Second,
-		WriteTimeout: 2*time.Minute, IdleTimeout: 60*time.Second,
+		// Streaming console responses are bounded by the request context and client disconnect.
+		WriteTimeout: 0, IdleTimeout: 60*time.Second,
 		MaxHeaderBytes: 8192,
 	}
 	log.Printf("ZY4 Nexus node daemon listening on %s", cfg.Listen)
