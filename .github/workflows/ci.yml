@@ -49,7 +49,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - run: go test ./...
+      - run: docker pull alpine:3.21
+      - run: ZY4_DOCKER_INTEGRATION=1 go test ./...
         working-directory: services/daemon
       - run: go build -trimpath -ldflags='-s -w' -o /tmp/zy4-nexus-daemon .
         working-directory: services/daemon
