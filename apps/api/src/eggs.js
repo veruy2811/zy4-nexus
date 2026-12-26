@@ -230,7 +230,7 @@ function validateEggVariableValue(variable, value) {
     const match = /^(min|max):(\d+)$/.exec(rule);
     if (!match) continue;
     const limit = Number(match[2]);
-  if (rules.includes('integer') && !/^-?\d+$/.test(String(value))) return 'integer';
+    const actual = rules.includes('numeric') || rules.includes('integer') ? Number(value) : String(value).length;
     if ((match[1] === 'min' && actual < limit) || (match[1] === 'max' && actual > limit)) return rule;
   }
   const allowed = rules.find(rule => rule.startsWith('in:'));
