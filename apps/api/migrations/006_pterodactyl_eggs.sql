@@ -1,0 +1,22 @@
+CREATE TABLE pterodactyl_eggs (
+ id CHAR(36) PRIMARY KEY,
+ external_uuid VARCHAR(64) NULL,
+ nest_name VARCHAR(80) NOT NULL,
+ name VARCHAR(100) NOT NULL,
+ author VARCHAR(254) NOT NULL DEFAULT '',
+ description TEXT NOT NULL,
+ startup TEXT NOT NULL,
+ docker_images JSON NOT NULL,
+ config JSON NOT NULL,
+ scripts JSON NOT NULL,
+ variables JSON NOT NULL,
+ egg_json JSON NOT NULL,
+ enabled BOOLEAN NOT NULL DEFAULT TRUE,
+ imported_by CHAR(36) NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY pterodactyl_eggs_external_uuid_unique(external_uuid),
+ UNIQUE KEY pterodactyl_eggs_nest_name_unique(nest_name,name),
+ KEY pterodactyl_eggs_enabled_idx(enabled,nest_name,name),
+ CONSTRAINT pterodactyl_eggs_imported_by_fk FOREIGN KEY(imported_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
