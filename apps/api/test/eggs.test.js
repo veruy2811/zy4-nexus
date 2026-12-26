@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validatePterodactylEgg } = require('../src/eggs');
+const { validatePterodactylEgg, normalizeGithubEggUrl } = require('../src/eggs');
 
 function egg(overrides = {}) {
   return {
@@ -49,4 +49,18 @@ test('Egg importer requires Pterodactyl variable visibility flags', () => {
   const bad = egg();
   delete bad.variables[0].user_editable;
   assert.throws(() => validatePterodactylEgg(bad), /visibility flags/);
+});
+
+test('GitHub Egg URL normalization accepts only public HTTPS GitHub files', () => {
+  assert.equal(
+    normalizeGithubEggUrl('https://github.com/parkervcp/eggs/blob/master/game_eggs/minecraft/egg-paper.json'),
+    'https://raw.githubusercontent.com/parkervcp/eggs/master/game_eggs/minecraft/egg-paper.json'
+  );
+  assert.equal(
+    normalizeGithubEggUrl('https://raw.githubusercontent.com/parkervcp/eggs/master/egg.json'),
+    'https://raw.githubusercontent.com/parkervcp/eggs/master/egg.json'
+  );
+  assert.throws(() => normalizeGithubEggUrl('http://raw.githubusercontent.com/a/b/main/egg.json'), /HTTPS/);
+  assert.throws(() => normalizeGithubEggUrl('https://example.com/egg.json'), /Only/);
+  assert.throws(() => normalizeGithubEggUrl('https://github.com/owner/repo/issues/1'), /blob/);
 });
