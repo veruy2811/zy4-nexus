@@ -27,7 +27,26 @@
     const p = panel('Server kamu', 'Kelola server yang terhubung ke akun ini.');
     const servers = data.servers || [];
     if (!servers.length) p.append(node('p', 'Belum ada server. Admin dapat membuat server dari panel admin.', 'empty'));
-    else p.append(table(['Nama', 'Status', 'Node', 'RAM', 'CPU'], servers.map(s => [s.name, s.status, s.nodeId, s.memoryMb + ' MB', s.cpuLimit + ' vCPU'])));
+    else {
+      const wrap = node('div', undefined, 'table-wrap'), t = node('table'), head = node('tr'), body = node('tbody');
+      ['Nama','Status','Node','RAM','CPU','Aksi'].forEach(v => head.append(node('th', v)));
+      const thead = node('thead'); thead.append(head); t.append(thead);
+      servers.forEach(server => {
+        const tr = node('tr');
+        [server.name,server.status,server.nodeId,server.memoryMb+' MB',server.cpuLimit+' vCPU'].forEach(v => tr.append(node('td',v)));
+        const actions = node('td');
+        ['start','stop','restart'].forEach(action => {
+          const b = button(action, async () => {
+            b.disabled = true; b.textContent = '…';
+            try { await api('/servers/'+encodeURIComponent(server.id)+'/'+action,{method:'POST'}); setMessage('Perintah '+action+' dikirim untuk '+server.name+'.'); await loadOverview(); }
+            catch(err) { setMessage(err.message,true); b.disabled = false; b.textContent = action; }
+          }, true);
+          b.style.marginRight = '6px'; actions.append(b);
+        });
+        tr.append(actions); body.append(tr);
+      });
+      t.append(body); wrap.append(t); p.append(wrap);
+    }
     $('#content').replaceChildren(p);
   };
   const loadNodes = async () => {
