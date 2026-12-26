@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('node:http');
+const { handleConsoleTicket, attachConsoleWebSocket } = require('./console');
 const crypto = require('node:crypto');
 const { loadConfig } = require('./config');
 const { getPool, closePool } = require('./db');
@@ -31,7 +32,7 @@ function send(res, status, body) {
 function requestIp(req) {
   // Only trust X-Real-IP when the API has no published host port and traffic enters via the private web proxy.
   const forwarded = config.trustProxy ? req.headers['x-real-ip'] : null;
-  return typeof forwarded === 'string' && forwarded.length <= 64 ? forwarded : (requestIp(req));
+  return typeof forwarded === 'string' && forwarded.length <= 64 ? forwarded : (req.socket.remoteAddress || 'unknown');
 }
 
 function rateLimit(req, res, bucket, limit, windowMs) {
@@ -220,6 +221,7 @@ async function route(req, res) {
   if (url.pathname.startsWith('/api/v1/servers')) {
     const user = await authenticate(req);
     if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    if (await handleConsoleTicket(req, res, url, user, { send })) return;
     if (await handleUserServerRoute(req, res, url, user, { send, readJson })) return;
   }
 
@@ -276,6 +278,8 @@ const server = http.createServer(async (req, res) => {
     send(res, status, { error: { code: status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST', message: status >= 500 ? 'An internal error occurred.' : error.message } });
   }
 });
+
+attachConsoleWebSocket(server);
 
 async function start() {
   await migrate();
