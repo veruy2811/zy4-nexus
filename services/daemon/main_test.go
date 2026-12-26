@@ -157,3 +157,27 @@ func TestValidStartupCommandRejectsOversizeAndControlCharacters(t *testing.T) {
 	if validStartupCommand(strings.Repeat("x", 2049)) { t.Fatal("oversized startup command accepted") }
 	if validStartupCommand("java\nwhoami") { t.Fatal("startup command with newline accepted") }
 }
+
+func TestInstallationRunArgsAreIsolated(t *testing.T) {
+	body := createRequest{
+		Image: "ghcr.io/pterodactyl/yolks:java_21", Memory: 4096, CPUs: 4,
+		VolumeName: "zy4-data-test", InstallationImage: "ghcr.io/pterodactyl/installers:alpine",
+		InstallationScript: "echo install",
+		Environment: map[string]string{"SERVER_JARFILE": "server.jar"},
+	}
+	args := installationRunArgs(body, "zy4-install-test")
+	joined := strings.Join(args, " ")
+	for _, required := range []string{"--rm", "--network bridge", "--cap-drop ALL", "--security-opt no-new-privileges:true", "--pids-limit 128", "dst=/mnt/server", "--entrypoint /bin/bash", "ghcr.io/pterodactyl/installers:alpine", "-c echo install"} {
+		if !strings.Contains(joined, required) { t.Fatalf("missing installer isolation option %q: %s", required, joined) }
+	}
+	for _, forbidden := range []string{"--privileged", "--network host", "type=bind", "/var/run/docker.sock"} {
+		if strings.Contains(joined, forbidden) { t.Fatalf("installer must not receive %q: %s", forbidden, joined) }
+	}
+}
+
+func TestValidInstallationScriptBounds(t *testing.T) {
+	if !validInstallationScript("echo ok\nmkdir -p /mnt/server") { t.Fatal("valid script rejected") }
+	if !validInstallationScript(strings.Repeat("x", 48*1024)) { t.Fatal("script at size limit rejected") }
+	if validInstallationScript(strings.Repeat("x", 48*1024+1)) { t.Fatal("oversized script accepted") }
+	if validInstallationScript("bad\x00script") { t.Fatal("NUL in script accepted") }
+}
