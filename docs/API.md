@@ -66,6 +66,7 @@ The browser first requests a short-lived, single-use console ticket using its no
 ## Pterodactyl Egg compatibility
 
 - `POST /api/v1/admin/eggs/import` — import a Pterodactyl Egg JSON object as `{"egg": {...}, "nestName": "Minecraft"}`. The optional `nestName` overrides the import grouping.
+- `POST /api/v1/admin/eggs/import-url` — import from a public GitHub blob or raw URL. Only HTTPS `github.com` blob and `raw.githubusercontent.com` URLs are accepted; redirects and other hosts are rejected.
 - `GET /api/v1/admin/eggs` — list imported Eggs and their retained configuration metadata.
 - `GET /api/v1/admin/eggs/{uuid}/export` — export the original imported Egg JSON.
 - `GET /api/v1/eggs` — list enabled Eggs for authenticated users.
