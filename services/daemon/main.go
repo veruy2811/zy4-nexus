@@ -51,6 +51,7 @@ type createRequest struct {
 	VolumeName string `json:"volumeName"`
 	Ports []portMapping `json:"ports"`
 	Environment map[string]string `json:"environment"`
+	StartupCommand string `json:"startupCommand"`
 }
 
 var (
@@ -196,6 +197,10 @@ func validEnvironment(environment map[string]string, allowed map[string]bool) bo
 	return true
 }
 
+func validStartupCommand(command string) bool {
+	return len(command) <= 2048 && !strings.ContainsAny(command, "\\x00\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\t\\n\\v\\f\\r\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x7f")
+}
+
 func containerRunArgs(body createRequest) []string {
 	args := []string{"run", "-d", "--init", "--name", body.Name,
 		"--label", "zy4.nexus.managed=true",
@@ -219,7 +224,13 @@ func containerRunArgs(body createRequest) []string {
 	for _, key := range envKeys {
 		args = append(args, "--env", key+"="+body.Environment[key])
 	}
+	if body.StartupCommand != "" {
+		args = append(args, "--entrypoint", "/bin/bash")
+	}
 	args = append(args, body.Image)
+	if body.StartupCommand != "" {
+		args = append(args, "-c", body.StartupCommand)
+	}
 	return args
 }
 
@@ -271,6 +282,10 @@ func (a *app) routes() http.Handler {
 		}
 		if !namePattern.MatchString(body.VolumeName) || !strings.HasPrefix(body.VolumeName, "zy4-data-") || len(body.Ports) > 16 || len(body.Environment) > 32 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume, environment, or port mapping"})
+			return
+		}
+		if !validStartupCommand(body.StartupCommand) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"startup command is invalid or exceeds 2048 bytes"})
 			return
 		}
 		if !validEnvironment(body.Environment, a.cfg.AllowedEnvKeys) {
