@@ -18,7 +18,7 @@ function safeText(value, max, field, optional = false) {
   return value;
 }
 
-function validatePterodactylEgg(egg) {
+function validatePterodactylEgg(egg, nestNameOverride) {
   if (!object(egg)) throw new Error('Egg JSON must be an object.');
   const encoded = JSON.stringify(egg);
   if (Buffer.byteLength(encoded, 'utf8') > MAX_EGG_BYTES) throw new Error('Egg JSON exceeds 256 KiB.');
@@ -27,7 +27,7 @@ function validatePterodactylEgg(egg) {
   const author = safeText(egg.author, 254, 'author', true);
   const description = safeText(egg.description, 4000, 'description', true);
   const startup = safeText(egg.startup, 2048, 'startup');
-  const nestName = safeText(egg.nestName || egg.nest_name || 'Imported', 80, 'nestName');
+  const nestName = safeText(nestNameOverride || egg.nestName || egg.nest_name || 'Imported', 80, 'nestName');
   if (!nestName.trim()) throw new Error('Nest name cannot be empty.');
 
   const externalUuid = egg._uuid === undefined || egg._uuid === null || egg._uuid === '' ? null : safeText(egg._uuid, 64, '_uuid');
@@ -52,7 +52,7 @@ function validatePterodactylEgg(egg) {
     seen.add(key);
     safeText(variable.name, 100, 'variable.name');
     safeText(variable.description || '', 500, 'variable.description');
-    safeText(variable.default_value === null ? '' : variable.default_value, 1024, 'variable.default_value');
+    safeText(variable.default_value == null ? '' : variable.default_value, 1024, 'variable.default_value');
     if (typeof variable.user_viewable !== 'boolean' || typeof variable.user_editable !== 'boolean') throw new Error('Egg variable visibility flags must be boolean.');
     if (variable.rules !== undefined && (typeof variable.rules !== 'string' || variable.rules.length > 512)) throw new Error('Egg variable rules are invalid.');
     if (variable.field_type !== undefined && !['text','textarea','password'].includes(variable.field_type)) throw new Error('Unsupported Egg variable field type.');
@@ -71,8 +71,8 @@ function validatePterodactylEgg(egg) {
   return { name, author, description, startup, nestName, externalUuid, images, variables, config, scripts, egg };
 }
 
-async function importPterodactylEgg(input, adminId) {
-  const parsed = validatePterodactylEgg(input);
+async function importPterodactylEgg(input, adminId, nestNameOverride) {
+  const parsed = validatePterodactylEgg(input, nestNameOverride);
   const id = crypto.randomUUID();
   const result = await getPool().query(
     'INSERT INTO pterodactyl_eggs(id,external_uuid,nest_name,name,author,description,startup,docker_images,config,scripts,variables,egg_json,imported_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
@@ -114,10 +114,8 @@ async function handleAdminEggRoute(req, res, url, admin, h) {
       h.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Provide an Egg JSON object in the egg field.' } });
       return true;
     }
-    const egg = { ...body.egg };
-    if (body.nestName !== undefined) egg.nestName = body.nestName;
     try {
-      const id = await importPterodactylEgg(egg, admin.id);
+      const id = await importPterodactylEgg(body.egg, admin.id, body.nestName);
       h.send(res, 201, { data: { id, imported: true, executionEnabled: false } });
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') {
