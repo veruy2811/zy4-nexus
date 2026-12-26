@@ -198,7 +198,9 @@ func validEnvironment(environment map[string]string, allowed map[string]bool) bo
 }
 
 func validStartupCommand(command string) bool {
-	return len(command) <= 2048 && !strings.ContainsAny(command, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\\t\\n\\v\\f\\r\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f")
+	return len(command) <= 2048 && strings.IndexFunc(command, func(r rune) bool {
+		return r < 0x20 || r == 0x7f
+	}) == -1
 }
 
 func containerRunArgs(body createRequest) []string {
