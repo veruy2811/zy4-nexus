@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -291,6 +292,19 @@ func (a *app) routes() http.Handler {
 	return mux
 }
 
+type lockedFlushWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedFlushWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n, err := l.w.Write(p)
+	if flusher, ok := l.w.(http.Flusher); ok { flusher.Flush() }
+	return n, err
+}
+
 func (a *app) containerLogs() http.HandlerFunc {
 	return a.authenticate(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
@@ -320,8 +334,9 @@ func (a *app) containerLogs() http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
 		cmd := exec.CommandContext(r.Context(), "docker", "logs", "--follow", "--tail", strconv.Itoa(tail), name)
-		cmd.Stdout = w
-		cmd.Stderr = w
+		streamWriter := &lockedFlushWriter{w: w}
+		cmd.Stdout = streamWriter
+		cmd.Stderr = streamWriter
 		if err := cmd.Run(); err != nil && r.Context().Err() == nil {
 			log.Printf("container log stream ended for %s: %v", name, err)
 		}
