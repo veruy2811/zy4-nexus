@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -52,6 +54,8 @@ type createRequest struct {
 	Ports []portMapping `json:"ports"`
 	Environment map[string]string `json:"environment"`
 	StartupCommand string `json:"startupCommand"`
+	InstallationImage string `json:"installationImage"`
+	InstallationScript string `json:"installationScript"`
 }
 
 var (
@@ -164,7 +168,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error":"application/json required"})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 40*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 96*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -201,6 +205,60 @@ func validStartupCommand(command string) bool {
 	return len(command) <= 2048 && strings.IndexFunc(command, func(r rune) bool {
 		return r < 0x20 || r == 0x7f
 	}) == -1
+}
+
+func validInstallationScript(script string) bool {
+	return len(script) <= 48*1024 && !strings.ContainsRune(script, 0)
+}
+
+func installationRunArgs(body createRequest, installName string) []string {
+	memory := body.Memory
+	if memory > 2048 { memory = 2048 }
+	cpus := body.CPUs
+	if cpus > 2 { cpus = 2 }
+	args := []string{"run", "--rm", "--name", installName,
+		"--memory", fmt.Sprintf("%dm", memory),
+		"--cpus", strconv.FormatFloat(cpus, 'f', 2, 64),
+		"--pids-limit", "128", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges:true", "--network", "bridge",
+		"--mount", "type=volume,src=" + body.VolumeName + ",dst=/mnt/server",
+		"--workdir", "/mnt/server"}
+	envKeys := make([]string, 0, len(body.Environment))
+	for key := range body.Environment { envKeys = append(envKeys, key) }
+	sort.Strings(envKeys)
+	for _, key := range envKeys { args = append(args, "--env", key+"="+body.Environment[key]) }
+	args = append(args, "--entrypoint", "/bin/bash", body.InstallationImage, "-c", body.InstallationScript)
+	return args
+}
+
+type limitedBuffer struct { bytes.Buffer; limit int }
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	original := len(p)
+	remaining := b.limit - b.Len()
+	if remaining > 0 { if len(p) > remaining { p = p[:remaining] }; _, _ = b.Buffer.Write(p) }
+	return original, nil
+}
+
+func runInstallation(ctx context.Context, body createRequest) error {
+	if body.InstallationScript == "" { return nil }
+	labels, err := docker(ctx, "volume", "inspect", "--format", "{{ index .Labels \"zy4.nexus.managed\" }}", body.VolumeName)
+	if err != nil || strings.TrimSpace(string(labels)) != "true" {
+		return errors.New("managed server volume not found for installation")
+	}
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil { return errors.New("could not create installer identity") }
+	name := "zy4-install-" + hex.EncodeToString(random[:])
+	cmd := exec.CommandContext(ctx, "docker", installationRunArgs(body, name)...)
+	output := &limitedBuffer{limit: 256 * 1024}
+	cmd.Stdout, cmd.Stderr = output, output
+	if err := cmd.Run(); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = docker(cleanupCtx, "kill", name)
+		_, _ = docker(cleanupCtx, "rm", "-f", name)
+		return fmt.Errorf("Egg installation failed: %s", output.String())
+	}
+	return nil
 }
 
 func containerRunArgs(body createRequest) []string {
@@ -286,7 +344,9 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume, environment, or port mapping"})
 			return
 		}
-		if !validStartupCommand(body.StartupCommand) {
+		if !validStartupCommand(body.StartupCommand) || !validInstallationScript(body.InstallationScript) ||
+			(body.InstallationScript != "" && (!imagePattern.MatchString(body.InstallationImage) || !a.cfg.AllowedImage[body.InstallationImage])) ||
+			(body.InstallationScript == "" && body.InstallationImage != "") {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"startup command is invalid or exceeds 2048 bytes"})
 			return
 		}
@@ -304,10 +364,15 @@ func (a *app) routes() http.Handler {
 			}
 			seenPorts[key] = true
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
 		defer cancel()
 		if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", body.VolumeName); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"persistent volume creation failed"})
+			return
+		}
+		if err := runInstallation(ctx, body); err != nil {
+			_, _ = docker(context.Background(), "volume", "rm", body.VolumeName)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"Egg installation failed"})
 			return
 		}
 		args := containerRunArgs(body)
