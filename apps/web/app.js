@@ -135,7 +135,7 @@
           const variables = (item.variables || []).map(v => [v.name, v.env_variable, v.default_value, v.user_editable ? 'Bisa diubah' : 'Terkunci', v.rules || '—']);
           if (variables.length) box.append(table(['Nama','Key','Default','Akses','Rules'], variables));
           else box.append(node('p', 'Egg ini tidak memiliki variabel.', 'muted'));
-          box.append(node('p', 'Runtime Egg belum aktif. Startup dan script instalasi belum dieksekusi oleh node.', 'muted'));
+          box.append(node('p', 'Startup Egg dijalankan di dalam container Linux. Script instalasi Egg masih disimpan inert dan belum dijalankan.', 'muted'));
           card.append(box);
         } catch (err) { setMessage(err.message, true); }
         finally { detail.disabled = false; }
@@ -145,31 +145,87 @@
     p.append(list); $('#content').replaceChildren(p);
   };
   const loadAdminServers = async () => {
-    const [data, usersData, nodesData] = await Promise.all([api('/admin/servers'),api('/admin/users?limit=100'),api('/admin/nodes')]);
+    const [data, usersData, nodesData, eggsData] = await Promise.all([
+      api('/admin/servers'), api('/admin/users?limit=100'), api('/admin/nodes'), api('/eggs')
+    ]);
     const p = panel('Semua server', 'Daftar server di seluruh node.');
-    p.append(table(['Nama', 'Owner', 'Node', 'Status', 'Image', 'RAM'], (data.servers || []).map(s => [s.name, s.ownerId, s.nodeId, s.status, s.image, s.memoryMb + ' MB'])));
-    const form = node('form', undefined, 'form-grid'); form.append(node('h3','Buat server dari image yang diizinkan node'));
+    p.append(table(['Nama', 'Owner', 'Node', 'Status', 'Image', 'Egg', 'RAM'], (data.servers || []).map(s => [s.name, s.ownerId, s.nodeId, s.status, s.image, s.eggId || 'Custom image', s.memoryMb + ' MB'])));
+    const eggs = eggsData.eggs || [];
+    const form = node('form', undefined, 'form-grid');
+    form.append(node('h3', 'Buat server baru'));
     const name = node('input'); name.placeholder = 'Nama server'; name.required = true;
     const owner = node('select'); owner.required = true; owner.append(new Option('Pilih pemilik',''));
     (usersData.users || []).forEach(u => owner.append(new Option(u.name+' · '+u.email,u.id)));
     const target = node('select'); target.required = true; target.append(new Option('Pilih node online',''));
     (nodesData.nodes || []).filter(n => n.status === 'online').forEach(n => target.append(new Option(n.name+' · '+n.fqdn,n.id)));
-    const image = node('select'); image.required = true; image.append(new Option('Pilih image yang disetujui',''));
-    target.addEventListener('change', async () => {
-      image.replaceChildren(new Option('Memuat image…',''));
-      if (!target.value) { image.replaceChildren(new Option('Pilih node terlebih dahulu','')); return; }
+    const mode = node('select'); mode.append(new Option('Pakai Pterodactyl Egg','egg'), new Option('Pakai custom Docker image','image'));
+    const eggSelect = node('select'); eggSelect.append(new Option('Pilih Egg',''));
+    eggs.forEach(e => eggSelect.append(new Option(e.nest + ' · ' + e.name,e.id)));
+    const image = node('select'); image.required = true; image.append(new Option('Pilih node terlebih dahulu',''));
+    const variablesBox = node('div', undefined, 'egg-env-fields');
+    const memory = node('input'); memory.type='number'; memory.min='256'; memory.max='8192'; memory.value='1024'; memory.required=true; memory.placeholder='RAM (MB)';
+    const cpu = node('input'); cpu.type='number'; cpu.min='0.25'; cpu.max='4'; cpu.step='0.25'; cpu.value='1'; cpu.required=true; cpu.placeholder='CPU';
+    const submit = node('button','Buat server','btn'); submit.type='submit';
+    const modeHint = node('p', 'Egg startup akan dijalankan di dalam container. Script instalasi Egg belum didukung.', 'muted');
+    let approvedImages = [];
+    const selectedEgg = () => eggs.find(e => e.id === eggSelect.value);
+    const refreshImages = () => {
+      const egg = mode.value === 'egg' ? selectedEgg() : null;
+      const choices = egg
+        ? approvedImages.filter(item => Object.values(egg.dockerImages || {}).includes(item.image))
+        : approvedImages;
+      image.replaceChildren(new Option(choices.length ? 'Pilih image yang disetujui' : 'Tidak ada image yang cocok/disetujui',''));
+      choices.forEach(item => image.append(new Option(item.image,item.image)));
+    };
+    const renderEggVariables = () => {
+      variablesBox.replaceChildren();
+      const egg = selectedEgg();
+      if (mode.value !== 'egg' || !egg) return;
+      variablesBox.append(node('h4','Environment Egg'));
+      (egg.variables || []).forEach(variable => {
+        const label = node('label', variable.name + ' · ' + variable.env_variable);
+        const input = node('input');
+        input.dataset.envKey = variable.env_variable;
+        input.value = variable.default_value == null ? '' : String(variable.default_value);
+        input.placeholder = variable.description || variable.env_variable;
+        input.disabled = variable.user_editable !== true;
+        input.required = String(variable.rules || '').split('|').includes('required') && variable.user_editable === true;
+        if (variable.field_type === 'password') input.type = 'password';
+        variablesBox.append(label,input);
+      });
+    };
+    const loadApprovedImages = async () => {
+      approvedImages = [];
+      if (!target.value) { refreshImages(); return; }
       try {
         const approved = await api('/admin/nodes/'+encodeURIComponent(target.value)+'/images');
-        image.replaceChildren(new Option('Pilih image yang disetujui',''));
-        (approved.images || []).forEach(item => image.append(new Option(item.image,item.image)));
-        if (!(approved.images || []).length) image.replaceChildren(new Option('Belum ada image yang disetujui',''));
+        approvedImages = approved.images || [];
+        refreshImages();
       } catch(err) { image.replaceChildren(new Option('Gagal memuat image','')); setMessage(err.message,true); }
+    };
+    target.addEventListener('change', loadApprovedImages);
+    mode.addEventListener('change', () => { eggSelect.hidden = mode.value !== 'egg'; variablesBox.hidden = mode.value !== 'egg'; modeHint.hidden = mode.value !== 'egg'; refreshImages(); renderEggVariables(); });
+    eggSelect.addEventListener('change', () => { refreshImages(); renderEggVariables(); });
+    form.append(name,owner,target,mode,eggSelect,image,variablesBox,modeHint,memory,cpu,submit);
+    eggSelect.hidden = false; variablesBox.hidden = false; modeHint.hidden = false;
+    if (!eggs.length) {
+      mode.replaceChildren(new Option('Custom Docker image (belum ada Egg aktif)','image'));
+      mode.value = 'image'; eggSelect.hidden = true; variablesBox.hidden = true; modeHint.hidden = true;
+    }
+    form.addEventListener('submit',async e=>{
+      e.preventDefault(); submit.disabled=true;
+      try {
+        const environment = {};
+        variablesBox.querySelectorAll('[data-env-key]').forEach(input => { if (input.disabled) return; environment[input.dataset.envKey] = input.value; });
+        const payload = {
+          name:name.value, ownerId:owner.value, nodeId:target.value, image:image.value,
+          memoryMb:Number(memory.value), cpuLimit:Number(cpu.value), ports:[]
+        };
+        if (mode.value === 'egg') { payload.eggId = eggSelect.value; payload.environment = environment; }
+        await api('/admin/servers',{method:'POST',body:JSON.stringify(payload)});
+        setMessage('Server berhasil dibuat.'); await loadAdminServers();
+      } catch(err){setMessage(err.message,true);submit.disabled=false;}
     });
-    const memory = node('input'); memory.type='number'; memory.min='256'; memory.max='8192'; memory.value='1024'; memory.required=true;
-    const cpu = node('input'); cpu.type='number'; cpu.min='0.25'; cpu.max='4'; cpu.step='0.25'; cpu.value='1'; cpu.required=true;
-    const submit = node('button','Buat server','btn'); submit.type='submit';
-    form.append(name,owner,target,image,memory,cpu,submit);
-    form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{await api('/admin/servers',{method:'POST',body:JSON.stringify({name:name.value,ownerId:owner.value,nodeId:target.value,image:image.value,memoryMb:Number(memory.value),cpuLimit:Number(cpu.value),ports:[]})});setMessage('Server berhasil dibuat.');await loadAdminServers();}catch(err){setMessage(err.message,true);submit.disabled=false;}});
     p.append(form); $('#content').replaceChildren(p);
   };
   const navigate = async page => {
