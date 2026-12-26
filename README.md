@@ -10,6 +10,7 @@ Self-hosted game-server hosting platform. Original control-plane architecture, M
 - Docker Compose with MySQL 8.4 LTS and Redis 7
 - MySQL connection pool, readiness checks and ordered schema migrations
 - Registration, login, logout and first-user administrator bootstrap
+- Responsive browser UI with authenticated session, user server dashboard, start/stop/restart controls, node enrollment, Egg import and basic admin server provisioning
 - Scrypt password hashing, signed access tokens and process-local rate limits
 - Audit records and administrator user management
 - Node enrollment, encrypted node control credentials and authenticated heartbeat
@@ -54,5 +55,5 @@ CI runs database integration tests against MySQL 8.4, including migration idempo
 - Never mount the Docker socket into the public API or web container.
 - The daemon Docker socket is root-equivalent.
 - Rate limiting is process-local; use a shared limiter before scaling API replicas.
-- Console streaming, file manager, backups, scheduler, billing and complete user/admin UI are still under development.
+- Console streaming is API-ready but the browser console, file manager, backups, scheduler, billing, Egg installation/startup runtime and complete user/admin workflows are still under development.
 - The installer has not yet been validated on a clean production host. Do not expose this development build publicly.
