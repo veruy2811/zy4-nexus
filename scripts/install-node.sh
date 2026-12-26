@@ -63,18 +63,22 @@ if [[ "$UPDATE_ONLY" -eq 0 ]]; then
   MAX_MEMORY_MB="${MAX_MEMORY_MB:-8192}"
   read -r -p "MAX_CPUS [4]: " MAX_CPUS
   MAX_CPUS="${MAX_CPUS:-4}"
-  read -r -p "NODE_ID (opsional, UUID dari panel): " NODE_ID
-  read -r -p "CONTROL_PLANE_URL (opsional, contoh https://panel.example.com/api/v1/node/heartbeat): " CONTROL_PLANE_URL
-  [[ -n "$NODE_ID" && -n "$CONTROL_PLANE_URL" || -z "$NODE_ID" && -z "$CONTROL_PLANE_URL" ]] || fail "NODE_ID dan CONTROL_PLANE_URL harus diisi bersama-sama."
+  read -r -p "NODE_ID dari panel: " NODE_ID
+  read -r -p "CONTROL_PLANE_URL (https://panel.example.com/api/v1/node/heartbeat): " CONTROL_PLANE_URL
+  [[ "$NODE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]] || fail "NODE_ID harus UUID yang valid."
+  [[ "$CONTROL_PLANE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/api/v1/node/heartbeat$ ]] || fail "CONTROL_PLANE_URL harus URL HTTPS endpoint heartbeat panel."
 
   TLS_CERT_FILE=""
   TLS_KEY_FILE=""
   if [[ "$LISTEN_ADDR" != "127.0.0.1:4080" ]]; then
+    read -r -p "Hostname publik node (harus sama dengan FQDN di panel): " NODE_PUBLIC_HOSTNAME
+    [[ "$NODE_PUBLIC_HOSTNAME" =~ ^[A-Za-z0-9.-]+$ ]] || fail "Hostname node tidak valid."
     read -r -p "Path TLS certificate (fullchain): " TLS_CERT_FILE
     read -r -p "Path TLS private key: " TLS_KEY_FILE
     [[ -f "$TLS_CERT_FILE" && -r "$TLS_CERT_FILE" ]] || fail "TLS certificate tidak ditemukan/tidak bisa dibaca."
     [[ -f "$TLS_KEY_FILE" && -r "$TLS_KEY_FILE" ]] || fail "TLS private key tidak ditemukan/tidak bisa dibaca."
     openssl x509 -in "$TLS_CERT_FILE" -noout -checkend 86400 >/dev/null || fail "TLS certificate kedaluwarsa atau akan kedaluwarsa dalam 24 jam."
+    openssl x509 -in "$TLS_CERT_FILE" -noout -checkhost "$NODE_PUBLIC_HOSTNAME" >/dev/null || fail "TLS certificate tidak cocok dengan hostname node."
     openssl pkey -in "$TLS_KEY_FILE" -passin pass: -noout >/dev/null 2>&1 || fail "TLS private key harus valid dan tidak dienkripsi dengan password."
     CERT_PUB="$(openssl x509 -in "$TLS_CERT_FILE" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
     KEY_PUB="$(openssl pkey -in "$TLS_KEY_FILE" -pubout -outform DER -passin pass: | sha256sum | awk '{print $1}')"
