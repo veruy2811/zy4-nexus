@@ -252,7 +252,7 @@ function resolveEggVariables(egg, supplied = {}) {
     if (hasValue && variable.user_editable !== true) return { error: 'ENVIRONMENT_NOT_EDITABLE', key };
     const raw = hasValue ? supplied[key] : variable.default_value;
     const value = raw === null || raw === undefined ? '' : String(raw);
-    if (value.length > 1024 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(value)) {
+    if (value.length > 1024 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
       return { error: 'INVALID_ENVIRONMENT_VALUE', key };
     }
     const failure = validateEggVariableValue(variable, value);
