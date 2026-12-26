@@ -99,8 +99,24 @@ async function fetchGithubEgg(url) {
   if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + ' while fetching Egg JSON.');
   const declaredLength = Number(response.headers.get('content-length') || 0);
   if (declaredLength > MAX_EGG_BYTES) throw new Error('Egg JSON exceeds 256 KiB.');
-  const text = await response.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_EGG_BYTES) throw new Error('Egg JSON exceeds 256 KiB.');
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_EGG_BYTES) {
+        await reader.cancel();
+        throw new Error('Egg JSON exceeds 256 KiB.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
   try { return JSON.parse(text); } catch { throw new Error('The GitHub file is not valid JSON.'); }
 }
 
