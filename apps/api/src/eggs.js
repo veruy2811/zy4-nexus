@@ -149,7 +149,7 @@ function publicEgg(row, includeAdmin = false) {
 
 async function handleUserEggRoute(req, res, url, h) {
   if (req.method !== 'GET') return false;
-  const detail = /^\\/api\\/v1\\/eggs\\/([0-9a-f-]{36})$/.exec(url.pathname);
+  const detail = /^\/api\/v1\/eggs\/([0-9a-f-]{36})$/.exec(url.pathname);
   if (detail) {
     const result = await getPool().query(
       'SELECT id,external_uuid,nest_name,name,author,description,startup,docker_images,variables,enabled,created_at FROM pterodactyl_eggs WHERE id=$1 AND enabled=TRUE',
