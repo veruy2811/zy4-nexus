@@ -52,8 +52,15 @@ function attachConsoleWebSocket(server) {
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { socket.destroy(); return; }
     const match = /^\/api\/v1\/servers\/([0-9a-f-]{36})\/console$/.exec(url.pathname);
+    const origin = req.headers.origin;
+    let sameOrigin = false;
+    try {
+      const parsedOrigin = new URL(origin);
+      sameOrigin = ['http:', 'https:'].includes(parsedOrigin.protocol) &&
+        parsedOrigin.hostname.toLowerCase() === String(req.headers.host || '').split(':')[0].toLowerCase();
+    } catch {}
     const ticket = url.searchParams.get('ticket') || '';
-    if (req.method !== 'GET' || !match || !UUID_RE.test(match[1]) || !/^[A-Za-z0-9_-]{40,64}$/.test(ticket)) {
+    if (req.method !== 'GET' || !sameOrigin || !match || !UUID_RE.test(match[1]) || !/^[A-Za-z0-9_-]{40,64}$/.test(ticket)) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
