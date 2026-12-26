@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const state = { token: sessionStorage.getItem('zy4_token') || '', user: null, page: 'overview' };
+  const state = { token: sessionStorage.getItem('zy4_token') || '', user: null, page: 'overview', consoleSocket: null };
   const api = async (path, options = {}) => {
     const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}), ...(options.headers || {}) };
     const response = await fetch('/api/v1' + path, { ...options, headers });
@@ -22,7 +22,50 @@
     rows.forEach(row => { const tr = node('tr'); row.forEach(value => tr.append(node('td', value == null ? '—' : String(value)))); body.append(tr); });
     t.append(body); wrap.append(t); return wrap;
   };
+  const closeConsole = () => {
+    if (state.consoleSocket) {
+      try { state.consoleSocket.close(1000, 'Console closed'); } catch {}
+      state.consoleSocket = null;
+    }
+  };
+  const openConsole = async server => {
+    closeConsole();
+    const section = node('section', undefined, 'panel console-panel');
+    const heading = node('div', undefined, 'console-heading');
+    heading.append(node('h2', 'Console · ' + server.name));
+    const status = node('span', 'Menghubungkan…', 'muted');
+    const close = button('Tutup console', () => { closeConsole(); status.textContent = 'Console ditutup.'; }, true);
+    heading.append(status, close);
+    const output = node('pre', 'Meminta tiket console…', 'console-output');
+    section.append(heading, output);
+    $('#content').append(section);
+    try {
+      const grant = await api('/servers/' + encodeURIComponent(server.id) + '/console-ticket', { method: 'POST' });
+      if (!grant.ticket || !grant.websocketPath) throw new Error('Tiket console tidak valid.');
+      const target = new URL(grant.websocketPath, window.location.href);
+      target.searchParams.set('ticket', grant.ticket);
+      target.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(target);
+      state.consoleSocket = socket;
+      output.textContent = '';
+      socket.addEventListener('open', () => { status.textContent = 'Terhubung · log saja, tanpa input command'; });
+      socket.addEventListener('message', event => {
+        output.textContent += typeof event.data === 'string' ? event.data : '';
+        if (output.textContent.length > 150000) output.textContent = output.textContent.slice(-120000);
+        output.scrollTop = output.scrollHeight;
+      });
+      socket.addEventListener('close', event => {
+        if (state.consoleSocket === socket) state.consoleSocket = null;
+        status.textContent = event.code === 1000 ? 'Stream selesai.' : 'Koneksi console terputus.';
+      });
+      socket.addEventListener('error', () => { status.textContent = 'Gagal menerima stream console.'; });
+    } catch (err) {
+      status.textContent = 'Gagal terhubung.';
+      output.textContent = err.message;
+    }
+  };
   const loadOverview = async () => {
+    closeConsole();
     const data = await api('/servers');
     const p = panel('Server kamu', 'Kelola server yang terhubung ke akun ini.');
     const servers = data.servers || [];
@@ -35,6 +78,7 @@
         const tr = node('tr');
         [server.name,server.status,server.nodeId,server.memoryMb+' MB',server.cpuLimit+' vCPU'].forEach(v => tr.append(node('td',v)));
         const actions = node('td');
+        const consoleButton = button('Console', () => openConsole(server), true); consoleButton.style.marginRight = '6px'; actions.append(consoleButton);
         ['start','stop','restart'].forEach(action => {
           const b = button(action, async () => {
             b.disabled = true; b.textContent = '…';
@@ -229,6 +273,7 @@
     p.append(form); $('#content').replaceChildren(p);
   };
   const navigate = async page => {
+    closeConsole();
     state.page = page; document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
     setMessage(''); $('#content').replaceChildren(node('p', 'Memuat…', 'muted'));
     try {
@@ -257,6 +302,6 @@
     $('#auth-form input[name=mode]').value = register ? 'register' : 'login';
   });
   document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => navigate(b.dataset.page)));
-  $('#logout').addEventListener('click', async () => { try { await api('/auth/logout', { method: 'POST' }); } catch {} state.token = ''; state.user = null; sessionStorage.removeItem('zy4_token'); showAuth(); setMessage('Kamu sudah keluar.'); });
+  $('#logout').addEventListener('click', async () => { closeConsole(); try { await api('/auth/logout', { method: 'POST' }); } catch {} state.token = ''; state.user = null; sessionStorage.removeItem('zy4_token'); showAuth(); setMessage('Kamu sudah keluar.'); });
   if (state.token) enter(state.token); else showAuth();
 })();
