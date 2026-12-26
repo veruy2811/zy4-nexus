@@ -12,9 +12,9 @@
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, action, secondary = false) => { const b = node('button', text, secondary ? 'btn secondary' : 'btn'); b.type = 'button'; b.addEventListener('click', action); return b; };
   const panel = (title, subtitle) => { const p = node('section', undefined, 'panel'); p.append(node('h2', title)); if (subtitle) p.append(node('p', subtitle, 'muted')); return p; };
-  const setMessage = (text, bad = false) => { const m = $('#message'); m.textContent = text || ''; m.className = text ? (bad ? 'message error' : 'message') : 'message hidden'; };
+  const setMessage = (text, bad = false) => { const m = $('#app').hidden ? $('#auth-message') : $('#app-message'); m.textContent = text || ''; m.className = text ? (bad ? 'message error' : 'message') : 'message hidden'; };
   const showAuth = () => { $('#auth').hidden = false; $('#app').hidden = true; $('#auth-form').reset(); };
-  const showApp = () => { $('#auth').hidden = true; $('#app').hidden = false; $('#user-label').textContent = state.user?.name || state.user?.email || 'User'; $('#role-label').textContent = state.user?.role || 'user'; $('#admin-nav').hidden = state.user?.role !== 'admin'; };
+  const showApp = () => { $('#auth').hidden = true; $('#app').hidden = false; $('#user-label').textContent = state.user?.name || state.user?.email || 'User'; $('#role-label').textContent = state.user?.role || 'user'; ['admin-nav','admin-servers','admin-eggs'].forEach(id => { const el = $('#' + id); el.hidden = state.user?.role !== 'admin'; }); };
   const table = (headers, rows) => {
     const wrap = node('div', undefined, 'table-wrap'), t = node('table'), head = node('tr');
     headers.forEach(h => head.append(node('th', h))); const thead = node('thead'); thead.append(head); t.append(thead);
@@ -37,7 +37,7 @@
     const name = node('input'); name.placeholder = 'Nama node'; name.required = true;
     const fqdn = node('input'); fqdn.placeholder = 'https://node.example.com/'; fqdn.required = true;
     const submit = node('button', 'Buat node', 'btn'); submit.type = 'submit';
-    form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Token hanya ditampilkan sekali.'); await loadNodes(); } catch(err) { setMessage(err.message, true); } });
+    form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Token hanya ditampilkan sekali; simpan token dari kotak di bawah.'); } catch(err) { setMessage(err.message, true); } });
     p.append(form); $('#content').replaceChildren(p);
   };
   const loadEggs = async () => {
