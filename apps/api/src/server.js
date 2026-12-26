@@ -8,6 +8,7 @@ const { getPool, closePool } = require('./db');
 const { migrate } = require('./migrate');
 const { heartbeat: nodeHeartbeat, handleAdminNodeRoute } = require('./nodes');
 const { handleUserServerRoute, handleAdminServerRoute } = require('./servers');
+const { handleUserFileRoute } = require('./files');
 const { handleUserTemplateRoute, handleAdminTemplateRoute } = require('./templates');
 const { handleUserEggRoute, handleAdminEggRoute } = require('./eggs');
 const { hashPassword, verifyPassword, signAccessToken, verifyAccessToken } = require('./security');
@@ -230,7 +231,9 @@ async function route(req, res) {
     if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
     if (url.pathname.endsWith('/console-ticket') && !rateLimit(req, res, 'console-ticket', 20, 60 * 1000)) return;
     if (await handleConsoleTicket(req, res, url, user, { send })) return;
+    if (url.pathname.includes('/files') && !rateLimit(req, res, 'server-files', 120, 60 * 1000)) return;
     if (await handleUserServerRoute(req, res, url, user, { send, readJson })) return;
+    if (await handleUserFileRoute(req, res, url, user, { send })) return;
   }
 
   if (url.pathname.startsWith('/api/v1/admin/')) {
