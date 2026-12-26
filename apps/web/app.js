@@ -96,6 +96,38 @@
     form.append(url, nest, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { await api('/admin/eggs/import-url', { method: 'POST', body: JSON.stringify({ url: url.value, ...(nest.value ? { nestName: nest.value } : {}) }) }); setMessage('Egg berhasil diimpor.'); await loadEggs(); } catch(err) { setMessage(err.message, true); } });
     p.append(form); $('#content').replaceChildren(p);
   };
+  const loadEggCatalog = async () => {
+    const data = await api('/eggs'), p = panel('Katalog Egg', 'Pilih template server dari koleksi Egg Pterodactyl yang sudah diimpor admin.');
+    const eggs = data.eggs || [];
+    if (!eggs.length) p.append(node('p', 'Belum ada Egg yang tersedia.', 'empty'));
+    const list = node('div', undefined, 'egg-catalog');
+    eggs.forEach(egg => {
+      const card = node('article', undefined, 'egg-card');
+      card.append(node('h3', egg.name), node('p', (egg.nest || 'Tanpa nest') + ' · ' + (egg.author || 'Unknown author'), 'muted'));
+      card.append(node('p', egg.description || 'Tidak ada deskripsi.', 'muted'));
+      const detail = button('Lihat detail', async () => {
+        detail.disabled = true;
+        try {
+          const result = await api('/eggs/' + encodeURIComponent(egg.id));
+          const item = result.egg;
+          const box = node('div', undefined, 'egg-detail');
+          box.append(node('h3', item.name + ' · Detail'));
+          box.append(node('p', 'Startup metadata: ' + (item.startup || 'Tidak tersedia'), 'muted'));
+          box.append(node('h4', 'Docker images'));
+          box.append(node('pre', Object.entries(item.dockerImages || {}).map(([label, image]) => label + ': ' + image).join('\n') || 'Tidak ada image'));
+          box.append(node('h4', 'Variabel'));
+          const variables = (item.variables || []).map(v => [v.name, v.env_variable, v.default_value, v.user_editable ? 'Bisa diubah' : 'Terkunci', v.rules || '—']);
+          if (variables.length) box.append(table(['Nama','Key','Default','Akses','Rules'], variables));
+          else box.append(node('p', 'Egg ini tidak memiliki variabel.', 'muted'));
+          box.append(node('p', 'Runtime Egg belum aktif. Startup dan script instalasi belum dieksekusi oleh node.', 'muted'));
+          card.append(box);
+        } catch (err) { setMessage(err.message, true); }
+        finally { detail.disabled = false; }
+      }, true);
+      card.append(detail); list.append(card);
+    });
+    p.append(list); $('#content').replaceChildren(p);
+  };
   const loadAdminServers = async () => {
     const [data, usersData, nodesData] = await Promise.all([api('/admin/servers'),api('/admin/users?limit=100'),api('/admin/nodes')]);
     const p = panel('Semua server', 'Daftar server di seluruh node.');
@@ -130,7 +162,7 @@
     try {
       if (page === 'overview') await loadOverview();
       else if (page === 'nodes') await loadNodes();
-      else if (page === 'eggs') await loadEggs();
+      else if (page === 'eggs') await loadEggs();\n      else if (page === 'catalog') await loadEggCatalog();
       else if (page === 'servers') await loadAdminServers();
       else if (page === 'account') { const p = panel('Akun', 'Informasi akun yang sedang masuk.'); p.append(node('p', state.user.email), node('p', 'Role: ' + state.user.role)); $('#content').replaceChildren(p); }
     } catch (err) { setMessage(err.message, true); $('#content').replaceChildren(node('p', 'Tidak dapat memuat data.', 'empty')); }
