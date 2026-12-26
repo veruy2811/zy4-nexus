@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { tokenHash, makeToken, validNodeUrl, encryptToken, decryptToken } = require('../src/nodes');
+const { tokenHash, makeToken, validNodeUrl, validDockerImageRef, encryptToken, decryptToken } = require('../src/nodes');
 
 test('node tokens are high entropy URL-safe values', () => {
   const token = makeToken();
@@ -33,4 +33,16 @@ test('node control tokens are authenticated-encrypted at rest', () => {
     if (previous === undefined) delete process.env.NODE_TOKEN_ENCRYPTION_KEY;
     else process.env.NODE_TOKEN_ENCRYPTION_KEY = previous;
   }
+});
+
+test('Docker image approval accepts exact safe references and optional immutable digests', () => {
+  assert.equal(validDockerImageRef('ghcr.io/pterodactyl/yolks:java_21'), true);
+  assert.equal(validDockerImageRef('itzg/minecraft-server:java21'), true);
+  assert.equal(validDockerImageRef('ghcr.io/example/app@sha256:' + 'a'.repeat(64)), true);
+  assert.equal(validDockerImageRef('https://example.com/image:latest'), false);
+  assert.equal(validDockerImageRef('../escape:latest'), false);
+  assert.equal(validDockerImageRef('repo//image:latest'), false);
+  assert.equal(validDockerImageRef('/rootfs:latest'), false);
+  assert.equal(validDockerImageRef('repo:latest\nmalicious'), false);
+  assert.equal(validDockerImageRef('x'.repeat(191)), false);
 });
