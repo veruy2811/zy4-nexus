@@ -13,7 +13,7 @@ GO_VERSION="1.23.12"
 log(){ printf '\033[1;36m[ZY4 Nexus Node]\033[0m %s\n' "$*"; }
 fail(){ printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 [[ "$EUID" -eq 0 ]] || fail "Run as root: sudo bash install-node.sh"
-for bin in curl git tar systemctl docker openssl sha256sum; do command -v "$bin" >/dev/null 2>&1 || fail "$bin is required."; done
+for bin in curl git tar systemctl docker openssl sha256sum awk; do command -v "$bin" >/dev/null 2>&1 || fail "$bin is required."; done
 systemctl is-system-running >/dev/null 2>&1 || [[ "$(systemctl is-system-running 2>/dev/null || true)" == "degraded" ]] || fail "systemd is required."
 docker info >/dev/null 2>&1 || fail "Docker Engine is not running or this user cannot access it."
 
@@ -22,7 +22,12 @@ UPDATE_ONLY=0
 if [[ "$UPDATE_ONLY" -eq 1 ]]; then
   [[ -f "$ENV_FILE" && -f "$UNIT" ]] || fail "Node daemon is not installed; run install-node.sh without --update first."
 else
-  [[ ! -e "$ENV_FILE" ]] || fail "$ENV_FILE already exists. Use install-node.sh --update to update the binary without changing configuration."
+  if [[ -e "$ENV_FILE" && ! -f "$UNIT" ]]; then
+    cp -a "$ENV_FILE" "$ENV_FILE.incomplete-backup.$(date +%Y%m%d%H%M%S)"
+    log "Found an incomplete previous setup; a backup of node.env was kept."
+  elif [[ -e "$ENV_FILE" ]]; then
+    fail "$ENV_FILE already exists. Use install-node.sh --update to update the binary without changing configuration."
+  fi
 fi
 
 ARCH="$(uname -m)"
@@ -78,8 +83,9 @@ if [[ "$UPDATE_ONLY" -eq 0 ]]; then
 
   [[ "$MAX_MEMORY_MB" =~ ^[0-9]+$ && "$MAX_MEMORY_MB" -ge 256 ]] || fail "MAX_MEMORY_MB harus angka minimal 256."
   [[ "$MAX_CPUS" =~ ^[0-9]+([.][0-9]+)?$ ]] || fail "MAX_CPUS harus angka desimal."
+  awk -v value="$MAX_CPUS" 'BEGIN { exit !(value >= 0.25) }' || fail "MAX_CPUS minimal 0.25."
   [[ "$LISTEN_ADDR" != *$'\n'* && "$ALLOWED_IMAGES" != *$'\n'* && "$ALLOWED_ENV_KEYS" != *$'\n'* ]] || fail "Nilai konfigurasi tidak boleh berisi newline."
-  [[ "$TLS_CERT_FILE" != *" "* && "$TLS_KEY_FILE" != *" "* ]] || fail "Path TLS tidak boleh mengandung spasi."
+  [[ "$TLS_CERT_FILE" =~ ^/[A-Za-z0-9_./-]+$ && "$TLS_KEY_FILE" =~ ^/[A-Za-z0-9_./-]+$ ]] || fail "Path TLS harus absolute dan hanya berisi karakter aman."
   install -d -m 700 "$ENV_DIR"
   {
     printf 'NODE_TOKEN=%s\n' "$NODE_TOKEN"
