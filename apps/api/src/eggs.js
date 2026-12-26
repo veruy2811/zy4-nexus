@@ -223,14 +223,14 @@ function validateEggVariableValue(variable, value) {
   }
   if (value === '' || value === null || value === undefined) return null;
   if (rules.includes('string') && typeof value !== 'string') return 'string';
-  if (rules.includes('integer') && !/^-?\\d+$/.test(String(value))) return 'integer';
+  if (rules.includes('integer') && !/^-?\d+$/.test(String(value))) return 'integer';
   if (rules.includes('numeric') && !Number.isFinite(Number(value))) return 'numeric';
   if (rules.includes('boolean') && !['0','1','true','false'].includes(String(value).toLowerCase())) return 'boolean';
   for (const rule of rules) {
-    const match = /^(min|max):(\\d+)$/.exec(rule);
+    const match = /^(min|max):(\d+)$/.exec(rule);
     if (!match) continue;
     const limit = Number(match[2]);
-    const actual = rules.includes('numeric') || rules.includes('integer') ? Number(value) : String(value).length;
+  if (rules.includes('integer') && !/^-?\d+$/.test(String(value))) return 'integer';
     if ((match[1] === 'min' && actual < limit) || (match[1] === 'max' && actual > limit)) return rule;
   }
   const allowed = rules.find(rule => rule.startsWith('in:'));
