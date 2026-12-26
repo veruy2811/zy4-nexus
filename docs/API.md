@@ -45,7 +45,7 @@ All require an active administrator bearer token.
 - `POST /api/v1/servers/{uuid}/console-ticket` — issue a single-use 30-second WebSocket ticket for the owned server console
 - `GET /api/v1/servers/{uuid}/console?ticket=...` — WebSocket log stream; output-only, no shell or command input
 
-Provisioning accepts ownerId, nodeId, name, image or templateId/environment, memoryMb, cpuLimit and optional TCP/UDP port allocations. Images must exactly match the node daemon allowlist. Each server receives a named Docker volume mounted at `/home/container`.
+Provisioning accepts ownerId, nodeId, name, image or templateId/environment, memoryMb, cpuLimit and optional TCP/UDP port allocations. The exact resolved image must have an active approval record for the selected node and must independently match that node daemon's `ALLOWED_IMAGES` allowlist. A UI dropdown is not a security boundary; the API checks approval on every create request. Each server receives a named Docker volume mounted at `/home/container`.
 
 ## Node heartbeat
 
@@ -74,4 +74,4 @@ The browser first requests a short-lived, single-use console ticket using its no
 - `GET /api/v1/admin/eggs/{uuid}/export` — export the original imported Egg JSON.
 - `GET /api/v1/eggs` — list enabled Eggs for authenticated users.
 
-The importer accepts common Pterodactyl Egg v2 fields (name, author, description, startup, docker_images, config, scripts and variables), validates image references and variable definitions, and stores the original JSON in MySQL. Installation scripts and config metadata are retained as **inert data only**: importing an Egg never executes its script. Per-node image approval records are now available. Approval is an additional control-plane policy only: the exact image must also be present in that node daemon's `ALLOWED_IMAGES` configuration. Egg-based provisioning, startup-variable execution, installation scripts and config transformations are not yet wired into server provisioning; these require the subsequent runtime compatibility and sandbox implementation. Templates remain available during this transition.
+The importer accepts common Pterodactyl Egg v2 fields (name, author, description, startup, docker_images, config, scripts and variables), validates image references and variable definitions, and stores the original JSON in MySQL. Installation scripts and config metadata are retained as **inert data only**: importing an Egg never executes its script. Per-node image approval records are enforced by the API during every server provisioning request. Approval is an additional control-plane policy only: the exact image must also be present in that node daemon's `ALLOWED_IMAGES` configuration. Egg-based provisioning, startup-variable execution, installation scripts and config transformations are not yet wired into server provisioning; these require the subsequent runtime compatibility and sandbox implementation. Templates remain available during this transition.
