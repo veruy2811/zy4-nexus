@@ -132,3 +132,28 @@ func TestContainerRunArgsApplyIsolationDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerRunArgsUseInContainerEggStartup(t *testing.T) {
+	body := createRequest{
+		Name: "zy4-egg", Image: "ghcr.io/pterodactyl/yolks:java_21",
+		Memory: 2048, CPUs: 2, VolumeName: "zy4-data-egg",
+		Environment: map[string]string{"SERVER_JARFILE": "server.jar"},
+		StartupCommand: "java -jar ${SERVER_JARFILE}",
+	}
+	args := containerRunArgs(body)
+	joined := strings.Join(args, " ")
+	for _, required := range []string{"--entrypoint /bin/bash", "ghcr.io/pterodactyl/yolks:java_21", "-c java -jar ${SERVER_JARFILE}"} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("expected Egg startup arguments to contain %q; got %s", required, joined)
+		}
+	}
+	if strings.Contains(body.StartupCommand, body.Environment["SERVER_JARFILE"]) {
+		t.Fatal("environment value must not be interpolated into shell source")
+	}
+}
+
+func TestValidStartupCommandRejectsOversizeAndControlCharacters(t *testing.T) {
+	if !validStartupCommand("java -jar ${SERVER_JARFILE}") { t.Fatal("valid startup command rejected") }
+	if validStartupCommand(strings.Repeat("x", 2049)) { t.Fatal("oversized startup command accepted") }
+	if validStartupCommand("java\nwhoami") { t.Fatal("startup command with newline accepted") }
+}
