@@ -3,6 +3,11 @@ const crypto=require('node:crypto');
 const {getPool}=require('./db');
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NAME_RE=/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
+function validDockerImageRef(image){
+ if(typeof image!=='string'||image.length>190)return false;
+ const pattern=/^[a-z0-9][a-z0-9._/-]{0,150}(?::[a-zA-Z0-9_.-]{1,64})?(?:@sha256:[a-f0-9]{64})?$/;
+ return pattern.test(image)&&!image.includes('..')&&!image.includes('//')&&!image.startsWith('/')&&!image.endsWith('/');
+}
 function tokenHash(t){return crypto.createHash('sha256').update(t).digest('hex');}
 function makeToken(){return crypto.randomBytes(48).toString('base64url');}
 function encryptionKey(){const raw=process.env.NODE_TOKEN_ENCRYPTION_KEY||'';if(!/^[a-f0-9]{64}$/i.test(raw))throw new Error('NODE_TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters');return Buffer.from(raw,'hex');}
@@ -57,8 +62,7 @@ async function handleAdminNodeRoute(req,res,url,admin,h){
   }
   if(req.method==='POST'){
    const b=await h.readJson(req),image=typeof b.image==='string'?b.image.trim():'';
-   const IMAGE_RE=/^[a-z0-9][a-z0-9._/-]{0,150}(:[a-zA-Z0-9_.-]{1,64})?(?:@sha256:[a-f0-9]{64})?$/;
-   if(Object.keys(b).some(k=>k!=='image')||!IMAGE_RE.test(image)||image.includes('..')||image.includes('://')||image.startsWith('/')||image.includes('//')){
+   if(Object.keys(b).some(k=>k!=='image')||!validDockerImageRef(image)){
     h.send(res,400,{error:{code:'INVALID_IMAGE',message:'Provide an exact Docker image reference, optionally pinned by sha256 digest.'}});return true;
    }
    const id=crypto.randomUUID();
@@ -78,4 +82,4 @@ async function handleAdminNodeRoute(req,res,url,admin,h){
  }
  return false;
 }
-module.exports={heartbeat,handleAdminNodeRoute,tokenHash,makeToken,validNodeUrl,decryptToken,encryptToken};
+module.exports={heartbeat,handleAdminNodeRoute,tokenHash,makeToken,validNodeUrl,validDockerImageRef,decryptToken,encryptToken};
