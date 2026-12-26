@@ -8,6 +8,7 @@ const egg = {
   enabled: 1,
   startup: 'java -Xmx{{SERVER_MEMORY}}M -jar {{SERVER_JARFILE}}',
   docker_images: { 'Java 21': 'ghcr.io/pterodactyl/yolks:java_21' },
+  scripts: { installation: { container: 'ghcr.io/pterodactyl/installers:alpine', script: 'mkdir -p /mnt/server && echo {{SERVER_JARFILE}}' } },
   variables: [
     { env_variable: 'SERVER_MEMORY', default_value: '1024', user_editable: true, rules: 'required|integer|min:128|max:8192' },
     { env_variable: 'SERVER_JARFILE', default_value: 'server.jar', user_editable: true, rules: 'required|string|max:100' }
@@ -20,7 +21,9 @@ test('prepares an enabled Egg with an approved image and resolved startup', () =
     image: 'ghcr.io/pterodactyl/yolks:java_21',
     environment: { SERVER_MEMORY: '2048', SERVER_JARFILE: 'server.jar' },
     startupCommand: 'java -Xmx${SERVER_MEMORY}M -jar ${SERVER_JARFILE}',
-    usedVariables: ['SERVER_MEMORY', 'SERVER_JARFILE']
+    usedVariables: ['SERVER_MEMORY', 'SERVER_JARFILE'],
+    installationImage: 'ghcr.io/pterodactyl/installers:alpine',
+    installationScript: 'mkdir -p /mnt/server && echo ${SERVER_JARFILE}'
   });
 });
 
