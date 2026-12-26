@@ -67,7 +67,7 @@ function attachConsoleWebSocket(server) {
     }
     pruneTickets();
     if (wss.clients.size >= 100) {
-      socket.write('HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
