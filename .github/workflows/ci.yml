@@ -52,7 +52,7 @@ jobs:
       - run: docker pull alpine:3.21 && docker pull ubuntu:24.04
       - run: ZY4_DOCKER_INTEGRATION=1 go test ./...
         working-directory: services/daemon
-      - run: go build -trimpath -ldflags='-s -w' -o /tmp/zy4-nexus-daemon .
+      - run: CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/zy4-nexus-daemon .
         working-directory: services/daemon
       - run: go vet ./...
         working-directory: services/daemon
