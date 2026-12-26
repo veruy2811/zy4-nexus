@@ -1,22 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080d18">
-  <title>ZY4 Nexus</title>
-  <style>
-    :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#080d18;color:#e8eefc}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#142a42 0,transparent 55%),#080d18}
-    main{width:min(720px,calc(100% - 40px));padding:48px;border:1px solid #24354b;border-radius:24px;background:#0d1523eF;box-shadow:0 24px 80px #0008}
-    .mark{color:#67e8f9;font-weight:800;letter-spacing:.18em;font-size:12px}.orb{display:inline-block;width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 18px #34d399;margin-right:8px}
-    h1{font-size:clamp(36px,7vw,64px);line-height:1.02;margin:18px 0}p{color:#9aabc2;line-height:1.7}.status{display:inline-flex;align-items:center;border:1px solid #285344;background:#10251f;color:#9cf2c9;border-radius:999px;padding:8px 12px;font-size:12px;margin-top:18px}
-    code{color:#a5e8f3}
-  </style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080d18">
+<title>ZY4 Nexus</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#080d18;color:#e8eefc;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 70% 0%,#132b45 0,transparent 45%),#080d18}
+button,input{font:inherit}button{cursor:pointer}.hidden,[hidden]{display:none!important}
+.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}.side{padding:28px 18px;border-right:1px solid #203249;background:#0a1220}.brand{font-size:13px;letter-spacing:.2em;font-weight:900;color:#67e8f9;padding:8px 12px 32px}.nav{display:grid;gap:8px}.nav button{border:1px solid transparent;background:transparent;color:#9aabc2;text-align:left;padding:12px 14px;border-radius:10px}.nav button:hover,.nav button.active{background:#12243a;border-color:#25445f;color:#e8faff}.side-foot{position:sticky;top:calc(100vh - 90px);margin-top:38px;padding:12px;color:#8093ad;font-size:12px}.main{min-width:0;padding:30px clamp(18px,4vw,54px)}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}.eyebrow{font-size:11px;letter-spacing:.18em;color:#67e8f9;font-weight:800}.top h1{font-size:26px;margin:7px 0}.user{color:#a9bad0;font-size:13px}.panel{background:#0d1726;border:1px solid #24354b;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 18px 50px #0002}.panel h2{margin:0 0 8px;font-size:20px}.panel h3{grid-column:1/-1;margin:14px 0 0}.muted{color:#91a4bd;line-height:1.6;margin:0 0 18px}.empty{padding:20px;border:1px dashed #30445d;border-radius:12px;color:#9aabc2}.table-wrap{overflow:auto;margin-top:16px}table{border-collapse:collapse;width:100%;font-size:13px;min-width:520px}th,td{text-align:left;padding:13px 12px;border-bottom:1px solid #203249;white-space:nowrap}th{color:#8fa5c1;font-weight:600}td{color:#dce8f8}.btn{border:1px solid #1b879b;background:#0e5364;color:#e8fcff;padding:11px 16px;border-radius:10px;font-weight:700}.btn:hover{background:#12677b}.btn.secondary{border-color:#31445d;background:#142033;color:#c7d6e9}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}.form-grid input,.auth-card input{width:100%;padding:12px 14px;border:1px solid #2b4058;border-radius:10px;background:#08111e;color:#edf6ff;outline:none}.form-grid input:focus,.auth-card input:focus{border-color:#39c5d8}.form-grid button{justify-self:start}.token-box{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px solid #31536b;border-radius:10px;padding:14px;color:#a8f0d0}.message{padding:12px 14px;border:1px solid #31536b;background:#102536;color:#b7e9f3;border-radius:10px;margin-bottom:16px}.message.error{border-color:#7b3946;background:#301923;color:#ffc4ce}.auth-wrap{min-height:100vh;display:grid;place-items:center;padding:20px}.auth-card{width:min(440px,100%);padding:34px;background:#0d1726;border:1px solid #24354b;border-radius:20px;box-shadow:0 24px 80px #0008}.auth-card h1{font-size:32px;margin:12px 0}.auth-card p{color:#91a4bd;line-height:1.6}.auth-card form{display:grid;gap:12px;margin-top:22px}.auth-card label{font-size:12px;color:#9aabc2}.auth-card .btn{width:100%;margin-top:8px}.link{background:none;border:0;color:#67d8e8;padding:14px 0 0}.status{display:inline-block;color:#8de9c0;background:#10251f;border:1px solid #285344;border-radius:30px;padding:6px 10px;font-size:11px}
+@media(max-width:760px){.shell{grid-template-columns:1fr}.side{border-right:0;border-bottom:1px solid #203249;padding:12px}.brand{padding:8px 10px 14px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap;padding:9px 12px}.side-foot{display:none}.main{padding:22px 14px}.top{align-items:flex-start}.form-grid{grid-template-columns:1fr}.panel{padding:18px}}
+</style>
 </head>
-<body><main>
-  <div class="mark">ZY4 / CONTROL PLANE</div>
-  <h1>One nexus.<br><span style="color:#67e8f9">Every node.</span></h1>
-  <p>ZY4 Nexus is initializing. The platform foundation is online; authentication, server orchestration, and the management interface are being implemented in staged releases.</p>
-  <div class="status"><span class="orb"></span>Foundation build</div>
-</main></body></html>
+<body>
+<section id="auth" class="auth-wrap" hidden>
+<div class="auth-card"><div class="eyebrow">ZY4 / CONTROL PLANE</div><h1>Masuk ke Nexus.</h1><p>Kelola server game dan node dari satu panel.</p><div id="message" class="message hidden"></div>
+<form id="auth-form" data-mode="login"><input type="hidden" name="mode" value="login"><div id="name-field" hidden><label>Nama</label><input name="name" minlength="2" maxlength="80" placeholder="Nama kamu"></div><div><label>Email</label><input name="email" type="email" autocomplete="email" required placeholder="nama@email.com"></div><div><label>Password</label><input name="password" type="password" autocomplete="current-password" minlength="12" required placeholder="Minimal 12 karakter"></div><button id="auth-submit" class="btn" type="submit">Masuk</button></form><button id="auth-mode" class="link" type="button">Belum punya akun? Daftar</button></div>
+</section>
+<section id="app" class="shell" hidden>
+<aside class="side"><div class="brand">ZY4 / NEXUS</div><nav class="nav"><button data-page="overview" class="active">Overview</button><button data-page="account">Akun</button><button id="admin-nav" data-page="nodes" hidden>Nodes</button><button data-page="servers" id="admin-servers" hidden>Semua Server</button><button data-page="eggs" id="admin-eggs" hidden>Egg Manager</button></nav><div class="side-foot">ZY4 Nexus · Development build</div></aside>
+<main class="main"><header class="top"><div><div class="eyebrow">ZY4 / CONTROL PANEL</div><h1>Dashboard</h1><div class="user"><span id="user-label"></span> · <span id="role-label"></span></div></div><button id="logout" class="btn secondary">Keluar</button></header><div id="message" class="message hidden"></div><div id="content"></div></main>
+</section>
+<script src="/app.js" defer></script>
+</body></html>
