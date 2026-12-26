@@ -2,6 +2,16 @@
 
 The node daemon is the only component intended to invoke Docker operations. The panel API must communicate with it over authenticated HTTPS; never expose the Docker socket to the panel API.
 
+## Install and update
+
+Run the interactive node installer as root:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install-node.sh)
+```
+
+It builds the daemon, writes `/etc/zy4-nexus/node.env` with mode `0600`, and installs a systemd service. Use `scripts/update-node.sh` to rebuild and restart the daemon while preserving the environment file. The node token is shown only once by the panel; store it securely.
+
 ## Current endpoints
 
 - `GET /health`: checks Docker Engine availability. No bearer token required.
@@ -31,7 +41,8 @@ The heartbeat target should be `https://panel.example.com/api/v1/node/heartbeat`
 - `NODE_TOKEN`: required, at least 48 characters. The panel generates a 64-character token and shows it once.
 - `NODE_ID`: optional UUID returned by the panel's node enrollment endpoint; required with `CONTROL_PLANE_URL`.
 - `CONTROL_PLANE_URL`: optional HTTPS heartbeat endpoint; required with `NODE_ID`.
-- `ALLOWED_IMAGES`: comma-separated exact image references. No wildcard support.
+- `ALLOWED_IMAGES`: comma-separated exact runtime and installer image references. No wildcard support. Every image must also be approved for this node in the panel.
+- `ALLOWED_ENV_KEYS`: comma-separated uppercase Egg/template environment keys. Egg variables not listed here are rejected.
 - `MAX_MEMORY_MB`: maximum per-container memory, default 8192.
 - `MAX_CPUS`: maximum per-container CPU quota, default 4.
 - `LISTEN_ADDR`: default `0.0.0.0:4080`.
