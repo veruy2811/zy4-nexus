@@ -221,6 +221,7 @@ async function route(req, res) {
   if (url.pathname.startsWith('/api/v1/servers')) {
     const user = await authenticate(req);
     if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    if (url.pathname.endsWith('/console-ticket') && !rateLimit(req, res, 'console-ticket', 20, 60 * 1000)) return;
     if (await handleConsoleTicket(req, res, url, user, { send })) return;
     if (await handleUserServerRoute(req, res, url, user, { send, readJson })) return;
   }
