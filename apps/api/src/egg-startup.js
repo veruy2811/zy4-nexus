@@ -16,20 +16,20 @@ function compileEggStartup(startup, environment) {
   const keys = new Set(Object.keys(environment));
   for (const key of keys) {
     if (!ENV_KEY_RE.test(key) || typeof environment[key] !== 'string' ||
-        environment[key].length > 1024 || /[\\x00-\\x1f\\x7f]/.test(environment[key])) {
+        environment[key].length > 1024 || /[\x00-\x1f\x7f]/.test(environment[key])) {
       return { error: 'INVALID_STARTUP_ENVIRONMENT', key };
     }
   }
 
   const used = [];
-  const command = startup.replace(/\\{\\{([A-Z][A-Z0-9_]*)\\}\\}/g, (_match, key) => {
+  const command = startup.replace(/\{\{([A-Z][A-Z0-9_]*)\}\}/g, (_match, key) => {
     if (!keys.has(key)) return _match;
     if (!used.includes(key)) used.push(key);
     return '${' + key + '}';
   });
 
   // Unknown or malformed placeholders must not silently reach the runtime.
-  if (/\\{\\{|\\}\\}/.test(command)) {
+  if (/\{\{|\}\}/.test(command)) {
     return { error: 'UNKNOWN_STARTUP_VARIABLE' };
   }
   return { command, usedVariables: used };
