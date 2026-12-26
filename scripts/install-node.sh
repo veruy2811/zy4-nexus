@@ -38,7 +38,7 @@ case "$ARCH" in
 esac
 
 export PATH="/usr/local/go/bin:$PATH"
-TMP="$(mktemp -d")"
+TMP="$(mktemp -d)"
 cleanup(){ rm -rf "$TMP"; }
 trap cleanup EXIT
 
