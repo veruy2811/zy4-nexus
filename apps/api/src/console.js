@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { StringDecoder } = require('node:string_decoder');
 const { WebSocketServer, WebSocket } = require('ws');
 const { getPool } = require('./db');
 const { decryptToken } = require('./nodes');
@@ -102,6 +103,7 @@ function attachConsoleWebSocket(server) {
         return;
       }
       const reader = upstream.body.getReader();
+      const decoder = new StringDecoder('utf8');
       try {
         while (!abort.signal.aborted) {
           const { value, done } = await reader.read();
@@ -112,8 +114,11 @@ function attachConsoleWebSocket(server) {
             await new Promise(resolve => setTimeout(resolve, 25));
           }
           if (ws.readyState !== WebSocket.OPEN) break;
-          ws.send(Buffer.from(value), { binary: false });
+          const text = decoder.write(Buffer.from(value));
+          if (text) ws.send(text);
         }
+        const remainder = decoder.end();
+        if (remainder && ws.readyState === WebSocket.OPEN) ws.send(remainder);
       } finally {
         try { await reader.cancel(); } catch {}
       }
