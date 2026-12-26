@@ -28,6 +28,14 @@ Linux server, Docker Engine, Docker Compose plugin, Git and OpenSSL.
 bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install.sh)
 ```
 
+On each game node, after creating the node in the admin panel and approving its runtime and installer images, install the daemon with:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install-node.sh)
+```
+
+The node installer asks for the one-time node token, exact image allowlist, Egg environment keys and TLS certificate paths. Restrict the daemon port to the panel/API host with your firewall. To update a node daemon while preserving its configuration, run `bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/update-node.sh)`.
+
 The installer generates separate MySQL root/application passwords, Redis password, JWT secret and node-token encryption key. The web Nginx container proxies `/api/*`, `/health` and `/ready` to the private API service. Only the web service is published on localhost by default; the API, MySQL and Redis have no published host ports. Configure TLS at a host-level Nginx or another trusted TLS edge before allowing remote access. Never expose MySQL, Redis or the Docker socket publicly.
 
 ## Database
