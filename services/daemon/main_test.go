@@ -166,12 +166,12 @@ func TestInstallationRunArgsAreIsolated(t *testing.T) {
 	body := createRequest{
 		Image: "ghcr.io/pterodactyl/yolks:java_21", Memory: 4096, CPUs: 4,
 		VolumeName: "zy4-data-test", InstallationImage: "ghcr.io/pterodactyl/installers:alpine",
-		InstallationScript: "echo install",
+		InstallationScript: "echo install", InstallationEntrypoint: "ash",
 		Environment: map[string]string{"SERVER_JARFILE": "server.jar"},
 	}
 	args := installationRunArgs(body, "zy4-install-test")
 	joined := strings.Join(args, " ")
-	for _, required := range []string{"--rm", "--network bridge", "--cap-drop ALL", "--cap-add CHOWN", "--security-opt no-new-privileges:true", "--pids-limit 128", "dst=/mnt/server", "--entrypoint /bin/bash", "ghcr.io/pterodactyl/installers:alpine", "-c echo install"} {
+	for _, required := range []string{"--rm", "--network bridge", "--cap-drop ALL", "--cap-add CHOWN", "--security-opt no-new-privileges:true", "--pids-limit 128", "dst=/mnt/server", "--entrypoint /bin/ash", "ghcr.io/pterodactyl/installers:alpine", "-c echo install"} {
 		if !strings.Contains(joined, required) { t.Fatalf("missing installer isolation option %q: %s", required, joined) }
 	}
 	for _, forbidden := range []string{"--privileged", "--network host", "type=bind", "/var/run/docker.sock"} {
@@ -184,4 +184,13 @@ func TestValidInstallationScriptBounds(t *testing.T) {
 	if !validInstallationScript(strings.Repeat("x", 48*1024)) { t.Fatal("script at size limit rejected") }
 	if validInstallationScript(strings.Repeat("x", 48*1024+1)) { t.Fatal("oversized script accepted") }
 	if validInstallationScript("bad\x00script") { t.Fatal("NUL in script accepted") }
+}
+
+func TestValidInstallationEntrypointAllowlist(t *testing.T) {
+	for _, shell := range []string{"", "bash", "/bin/bash", "ash", "/bin/ash", "sh", "/bin/sh"} {
+		if !validInstallationEntrypoint(shell) { t.Fatalf("expected %q to be accepted", shell) }
+	}
+	for _, shell := range []string{"../../bin/sh", "python", "bash -c id"} {
+		if validInstallationEntrypoint(shell) { t.Fatalf("expected %q to be rejected", shell) }
+	}
 }
