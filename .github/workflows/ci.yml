@@ -51,5 +51,7 @@ jobs:
           go-version: '1.23'
       - run: go test ./...
         working-directory: services/daemon
+      - run: go build -trimpath -ldflags='-s -w' -o /tmp/zy4-nexus-daemon .
+        working-directory: services/daemon
       - run: go vet ./...
         working-directory: services/daemon
