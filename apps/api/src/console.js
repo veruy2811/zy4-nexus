@@ -66,6 +66,11 @@ function attachConsoleWebSocket(server) {
       return;
     }
     pruneTickets();
+    if (wss.clients.size >= 100) {
+      socket.write('HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.destroy();
+      return;
+    }
     const grant = tickets.get(ticket);
     tickets.delete(ticket); // one-use even when the subsequent handshake or node lookup fails
     if (!grant || grant.expiresAt <= Date.now() || grant.serverId !== match[1]) {
