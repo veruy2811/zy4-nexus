@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validatePterodactylEgg, normalizeGithubEggUrl, resolveEggVariables } = require('../src/eggs');
+const { validatePterodactylEgg, normalizeGithubEggUrl, resolveEggVariables, publicEgg } = require('../src/eggs');
 
 function egg(overrides = {}) {
   return {
@@ -85,4 +85,31 @@ test('Egg variable resolver rejects unknown, locked, control-character and inval
   assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'server.jar' }).error, 'ENVIRONMENT_NOT_EDITABLE');
   source.variables[0].user_editable = true;
   assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'bad\nvalue' }).error, 'INVALID_ENVIRONMENT_VALUE');
+});
+
+
+test('public Egg detail exposes startup metadata and variables but not install scripts', () => {
+  const source = egg();
+  const result = publicEgg({
+    id: '00000000-0000-4000-8000-000000000001',
+    external_uuid: 'egg-external-id',
+    nest_name: 'Minecraft',
+    name: source.name,
+    author: source.author,
+    description: source.description,
+    startup: source.startup,
+    docker_images: source.docker_images,
+    variables: source.variables,
+    config: source.config,
+    scripts: source.scripts,
+    egg_json: source,
+    enabled: true,
+    created_at: new Date('2026-01-01T00:00:00Z')
+  });
+  assert.equal(result.startup, source.startup);
+  assert.equal(result.variables[0].env_variable, 'SERVER_JARFILE');
+  assert.deepEqual(result.dockerImages, source.docker_images);
+  assert.equal(Object.hasOwn(result, 'scripts'), false);
+  assert.equal(Object.hasOwn(result, 'config'), false);
+  assert.equal(Object.hasOwn(result, 'eggJson'), false);
 });
