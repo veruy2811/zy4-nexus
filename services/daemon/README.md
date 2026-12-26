@@ -10,7 +10,7 @@ Run the interactive node installer as root:
 bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install-node.sh)
 ```
 
-It builds the daemon, writes `/etc/zy4-nexus/node.env` with mode `0600`, and installs a systemd service. Use `scripts/update-node.sh` to rebuild and restart the daemon while preserving the environment file. The node token is shown only once by the panel; store it securely.
+It builds the daemon, writes `/etc/zy4-nexus/node.env` with mode `0600`, and installs a systemd service. Use `scripts/update-node.sh` to rebuild and restart the daemon while preserving the environment file. The node token is shown only once by the panel; store it securely. Node ID and the panel heartbeat URL are required so the panel can mark the node online.
 
 ## Current endpoints
 
@@ -35,6 +35,28 @@ When both `CONTROL_PLANE_URL` and `NODE_ID` are configured, the daemon sends an 
 - count of ZY4-managed containers
 
 The heartbeat target should be `https://panel.example.com/api/v1/node/heartbeat`. TLS certificate validation uses Go's normal system trust store; do not disable it.
+
+For a node behind Nginx, bind the daemon to `127.0.0.1:4080` and terminate TLS at Nginx. Restrict access to the panel/API host and allow long-running installer requests:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name node.example.com;
+
+    location / {
+        allow PANEL_API_PUBLIC_IP;
+        deny all;
+        proxy_pass http://127.0.0.1:4080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 1300s;
+        proxy_send_timeout 1300s;
+    }
+}
+```
+
+Set the node FQDN in the panel to `https://node.example.com/`. Replace `PANEL_API_PUBLIC_IP` with the actual public egress IP used by the panel API.
 
 ## Configuration
 
