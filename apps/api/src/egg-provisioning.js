@@ -42,6 +42,7 @@ function prepareEggProvisioning(egg, image, suppliedEnvironment = {}) {
     const compiledScript = compileEggStartup(installation.script, resolved.environment, 48 * 1024);
     if (compiledScript.error) return compiledScript;
     result.installationImage = installation.container;
+    result.installationEntrypoint = installation.entrypoint || '/bin/bash';
     result.installationScript = compiledScript.command;
   }
   return result;
