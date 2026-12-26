@@ -25,7 +25,7 @@ function prepareEggProvisioning(egg, image, suppliedEnvironment = {}) {
   if (resolved.error) return resolved;
   const compiled = compileEggStartup(egg.startup, resolved.environment);
   if (compiled.error) return compiled;
-  if (!compiled.command.trim() || /[\\x00-\\x1f\\x7f]/.test(compiled.command)) {
+  if (!compiled.command.trim() || /[\x00-\x1f\x7f]/.test(compiled.command)) {
     return { error: 'INVALID_STARTUP_TEMPLATE' };
   }
   return {
