@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfigRequiresLongToken(t *testing.T) {
@@ -193,4 +196,23 @@ func TestValidInstallationEntrypointAllowlist(t *testing.T) {
 	for _, shell := range []string{"../../bin/sh", "python", "bash -c id"} {
 		if validInstallationEntrypoint(shell) { t.Fatalf("expected %q to be rejected", shell) }
 	}
+}
+
+func TestRunInstallationDockerIntegration(t *testing.T) {
+	if os.Getenv("ZY4_DOCKER_INTEGRATION") != "1" { t.Skip("Docker integration is enabled only in CI") }
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := docker(ctx, "pull", "alpine:3.21"); err != nil { t.Fatalf("pull installer smoke-test image: %v", err) }
+	volume := fmt.Sprintf("zy4-data-it-%d", time.Now().UnixNano())
+	if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", volume); err != nil { t.Fatalf("create test volume: %v", err) }
+	defer func() { cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second); defer cancel(); _, _ = docker(cleanup, "volume", "rm", volume) }()
+	body := createRequest{
+		Memory: 256, CPUs: 0.25, VolumeName: volume,
+		InstallationImage: "alpine:3.21", InstallationEntrypoint: "ash",
+		InstallationScript: "printf 'zy4-installer-ok' > /mnt/server/proof.txt",
+	}
+	if err := runInstallation(ctx, body); err != nil { t.Fatalf("run isolated installer: %v", err) }
+	out, err := docker(ctx, "run", "--rm", "--network", "none", "--mount", "type=volume,src="+volume+",dst=/mnt/server", "alpine:3.21", "cat", "/mnt/server/proof.txt")
+	if err != nil { t.Fatalf("read installer output: %v", err) }
+	if strings.TrimSpace(string(out)) != "zy4-installer-ok" { t.Fatalf("unexpected installer output: %q", string(out)) }
 }
