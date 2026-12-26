@@ -57,7 +57,33 @@
     const fqdn = node('input'); fqdn.placeholder = 'https://node.example.com/'; fqdn.required = true;
     const submit = node('button', 'Buat node', 'btn'); submit.type = 'submit';
     form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Token hanya ditampilkan sekali; simpan token dari kotak di bawah.'); } catch(err) { setMessage(err.message, true); } });
-    p.append(form); $('#content').replaceChildren(p);
+    p.append(form);
+    for (const n of data.nodes || []) {
+      const section = node('div', undefined, 'node-image-section');
+      section.append(node('h3', n.name + ' · Image allowlist'));
+      const note = node('p', 'Persetujuan di panel ini belum menambahkan image ke ALLOWED_IMAGES daemon. Node tetap wajib memiliki allowlist lokal.', 'muted');
+      section.append(note);
+      const imageForm = node('form', undefined, 'form-grid');
+      const imageInput = node('input'); imageInput.placeholder = 'ghcr.io/vendor/image:tag atau @sha256:digest'; imageInput.required = true;
+      const add = node('button', 'Setujui image', 'btn secondary'); add.type = 'submit';
+      imageForm.append(imageInput, add);
+      imageForm.addEventListener('submit', async e => { e.preventDefault(); add.disabled = true; try { await api('/admin/nodes/'+encodeURIComponent(n.id)+'/images',{method:'POST',body:JSON.stringify({image:imageInput.value.trim()})}); setMessage('Image disetujui untuk '+n.name+'. Pastikan image juga ada di ALLOWED_IMAGES daemon.'); await loadNodes(); } catch(err) { setMessage(err.message,true); add.disabled = false; } });
+      section.append(imageForm);
+      try {
+        const approved = await api('/admin/nodes/'+encodeURIComponent(n.id)+'/images');
+        const list = approved.images || [];
+        if (list.length) {
+          const rows = list.map(item => [item.image, item.approvedAt ? new Date(item.approvedAt).toLocaleString() : '—']);
+          section.append(table(['Image', 'Disetujui'], rows));
+          list.forEach(item => {
+            const revoke = button('Cabut '+item.image, async () => { try { await api('/admin/nodes/'+encodeURIComponent(n.id)+'/images/'+encodeURIComponent(item.id),{method:'DELETE'}); setMessage('Persetujuan image dicabut.'); await loadNodes(); } catch(err) { setMessage(err.message,true); } }, true);
+            revoke.style.margin = '8px 8px 0 0'; section.append(revoke);
+          });
+        } else section.append(node('p','Belum ada image yang disetujui.','empty'));
+      } catch(err) { section.append(node('p',err.message,'empty')); }
+      p.append(section);
+    }
+    $('#content').replaceChildren(p);
   };
   const loadEggs = async () => {
     const data = await api('/admin/eggs'), p = panel('Egg Manager', 'Import Egg JSON Pterodactyl v2. Script instalasi masih disimpan sebagai data inert dan belum dieksekusi.');
