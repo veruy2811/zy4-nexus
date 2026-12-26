@@ -189,7 +189,7 @@ func docker(ctx context.Context, args ...string) ([]byte, error) {
 
 func validEnvironment(environment map[string]string, allowed map[string]bool) bool {
 	for key, value := range environment {
-		if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !allowed[key] || len(value) > 1024 || strings.ContainsAny(value, "\\x00\\r\\n") {
+		if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !allowed[key] || len(value) > 1024 || strings.ContainsAny(value, "\x00\r\n") {
 			return false
 		}
 	}
