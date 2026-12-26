@@ -35,7 +35,7 @@ jobs:
         working-directory: apps/web
       - run: node --check ../web/app.js
         working-directory: apps/api
-      - run: node --check src/server.js && node --check src/egg-provisioning.js && node --check src/eggs.js && node --check src/console.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js && node --check src/db.js && node --check src/migrate.js
+      - run: node --check src/server.js && node --check src/files.js && node --check src/egg-provisioning.js && node --check src/eggs.js && node --check src/console.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js && node --check src/db.js && node --check src/migrate.js
         working-directory: apps/api
   scripts:
     runs-on: ubuntu-latest
