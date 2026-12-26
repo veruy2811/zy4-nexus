@@ -300,7 +300,7 @@ func (a *app) containerLogs() http.HandlerFunc {
 		}
 		checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer checkCancel()
-		labels, err := docker(checkCtx, "inspect", "--format", "{{ index .Config.Labels \\"zy4.nexus.managed\\" }}", name)
+		labels, err := docker(checkCtx, "inspect", "--format", "{{ index .Config.Labels \"zy4.nexus.managed\" }}", name)
 		if err != nil || strings.TrimSpace(string(labels)) != "true" {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error":"managed container not found"})
 			return
