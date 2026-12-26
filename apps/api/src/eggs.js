@@ -65,7 +65,7 @@ function validatePterodactylEgg(egg, nestNameOverride) {
   if (scripts.installation !== undefined) {
     if (!object(scripts.installation)) throw new Error('Egg installation script metadata is invalid.');
     safeText(scripts.installation.script || '', 48 * 1024, 'scripts.installation.script');
-    if (scripts.installation.container !== undefined) safeText(scripts.installation.container, 180, 'scripts.installation.container');
+    if (scripts.installation.container !== undefined) { const containerImage = safeText(scripts.installation.container, 180, 'scripts.installation.container'); if (!IMAGE_RE.test(containerImage)) throw new Error('Egg installation container image is invalid.'); }
     if (scripts.installation.entrypoint !== undefined && scripts.installation.entrypoint !== null) safeText(scripts.installation.entrypoint, 256, 'scripts.installation.entrypoint');
   }
   return { name, author, description, startup, nestName, externalUuid, images, variables, config, scripts, egg };
