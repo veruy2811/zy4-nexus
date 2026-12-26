@@ -39,6 +39,8 @@ All require an active administrator bearer token.
 - `GET /api/v1/templates` — enabled templates
 - `GET /api/v1/servers` — owned servers
 - `POST /api/v1/servers/{uuid}/start|stop|restart|delete` — manage an owned server
+- `POST /api/v1/servers/{uuid}/console-ticket` — issue a single-use 30-second WebSocket ticket for the owned server console
+- `GET /api/v1/servers/{uuid}/console?ticket=...` — WebSocket log stream; output-only, no shell or command input
 
 Provisioning accepts ownerId, nodeId, name, image or templateId/environment, memoryMb, cpuLimit and optional TCP/UDP port allocations. Images must exactly match the node daemon allowlist. Each server receives a named Docker volume mounted at `/home/container`.
 
@@ -54,3 +56,8 @@ MySQL is reachable only on the private Compose network; do not publish port 3306
 ## Nginx reverse proxy
 
 The `web` container runs Nginx and serves the web root. It proxies `/api/`, `/health` and `/ready` to the API over the private Compose network. Upgrade headers and long read timeouts are configured for WebSocket console streams. The API has no published host port; the web container is the only published application entry point. The default host binding is `127.0.0.1:8080`. Put a TLS-enabled host Nginx or equivalent edge proxy in front of this endpoint for public access. Do not publish the API, MySQL or Redis ports.
+
+
+## Live console
+
+The browser first requests a short-lived, single-use console ticket using its normal bearer-authenticated API request, then opens the returned WebSocket path with that ticket. The API verifies server ownership again before connecting to the node daemon over HTTPS. The daemon streams only Docker stdout/stderr for a ZY4-managed container. The stream is read-only and does not execute commands. Nginx proxies WebSocket upgrades and disables response buffering for API streams.
