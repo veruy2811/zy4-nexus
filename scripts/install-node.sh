@@ -112,7 +112,7 @@ git clone --depth=1 --branch main "$REPO" "$TMP/zy4-nexus"
 log "Building Go node daemon..."
 (
   cd "$TMP/zy4-nexus/services/daemon"
-  go build -trimpath -ldflags="-s -w" -o "$TMP/zy4-nexus-daemon" .
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$TMP/zy4-nexus-daemon" .
 )
 install -m 0755 "$TMP/zy4-nexus-daemon" "$BIN"
 
