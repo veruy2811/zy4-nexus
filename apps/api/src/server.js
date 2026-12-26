@@ -9,6 +9,7 @@ const { migrate } = require('./migrate');
 const { heartbeat: nodeHeartbeat, handleAdminNodeRoute } = require('./nodes');
 const { handleUserServerRoute, handleAdminServerRoute } = require('./servers');
 const { handleUserTemplateRoute, handleAdminTemplateRoute } = require('./templates');
+const { handleUserEggRoute, handleAdminEggRoute } = require('./eggs');
 const { hashPassword, verifyPassword, signAccessToken, verifyAccessToken } = require('./security');
 
 const config = loadConfig();
@@ -212,6 +213,12 @@ async function route(req, res) {
     return nodeHeartbeat(req, res, { send, readJson });
   }
 
+  if (url.pathname === '/api/v1/eggs') {
+    const user = await authenticate(req);
+    if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
+    if (await handleUserEggRoute(req, res, url, { send, readJson })) return;
+  }
+
   if (url.pathname === '/api/v1/templates') {
     const user = await authenticate(req);
     if (!user) return send(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'A valid access token is required.' } });
@@ -233,6 +240,7 @@ async function route(req, res) {
 
     if (await handleAdminNodeRoute(req, res, url, admin, { send, readJson })) return;
     if (await handleAdminTemplateRoute(req, res, url, admin, { send, readJson })) return;
+    if (await handleAdminEggRoute(req, res, url, admin, { send, readJson })) return;
     if (await handleAdminServerRoute(req, res, url, admin, { send, readJson })) return;
 
     if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') {
