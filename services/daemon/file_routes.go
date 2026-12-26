@@ -55,6 +55,7 @@ func (a *app) containerFiles(operation string) http.HandlerFunc {
 		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, agentPath, "--file-agent")
 		cmd.Stdin = bytes.NewReader(payload)
 		output, err := cmd.CombinedOutput()
+		_, _ = docker(ctx, "exec", "-u", "0", name, "/bin/rm", "-f", agentPath)
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "file operation requires a running server container"})
 			return
