@@ -148,7 +148,21 @@ function publicEgg(row, includeAdmin = false) {
 }
 
 async function handleUserEggRoute(req, res, url, h) {
-  if (req.method !== 'GET' || url.pathname !== '/api/v1/eggs') return false;
+  if (req.method !== 'GET') return false;
+  const detail = /^\\/api\\/v1\\/eggs\\/([0-9a-f-]{36})$/.exec(url.pathname);
+  if (detail) {
+    const result = await getPool().query(
+      'SELECT id,external_uuid,nest_name,name,author,description,startup,docker_images,variables,enabled,created_at FROM pterodactyl_eggs WHERE id=$1 AND enabled=TRUE',
+      [detail[1]]
+    );
+    if (!result.rowCount) {
+      h.send(res, 404, { error: { code: 'EGG_NOT_FOUND', message: 'Egg not found.' } });
+      return true;
+    }
+    h.send(res, 200, { data: { egg: publicEgg(result.rows[0]), executionEnabled: false } });
+    return true;
+  }
+  if (url.pathname !== '/api/v1/eggs') return false;
   const result = await getPool().query(
     'SELECT id,external_uuid,nest_name,name,author,description,startup,docker_images,variables,enabled,created_at FROM pterodactyl_eggs WHERE enabled=TRUE ORDER BY nest_name,name LIMIT 500'
   );
