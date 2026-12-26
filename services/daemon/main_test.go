@@ -235,10 +235,17 @@ func TestContainerRunArgsDockerIntegration(t *testing.T) {
 	body := createRequest{
 		Name: name, Image: "bash:5.2", Memory: 256, CPUs: 0.25, VolumeName: volume,
 		Environment: map[string]string{"SERVER_JARFILE": "server.jar"},
-		StartupCommand: "printf '%s' \"$SERVER_JARFILE\" > /home/container/proof.txt; sleep 30",
+		StartupCommand: "printf '%s' \"$SERVER_JARFILE\" > /home/container/proof.txt",
 	}
-	if _, err := docker(ctx, containerRunArgs(body)...); err != nil { t.Fatalf("create Egg runtime container: %v", err) }
-	out, err := docker(ctx, "exec", name, "cat", "/home/container/proof.txt")
+	args := containerRunArgs(body)
+	foreground := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-d" { args[i] = "--rm" }
+		if args[i] == "--restart" { i++; continue }
+		foreground = append(foreground, args[i])
+	}
+	if _, err := docker(ctx, foreground...); err != nil { t.Fatalf("run Egg runtime container: %v", err) }
+	out, err := docker(ctx, "run", "--rm", "--network", "none", "--mount", "type=volume,src="+volume+",dst=/home/container", "bash:5.2", "-c", "cat /home/container/proof.txt")
 	if err != nil { t.Fatalf("read runtime output: %v", err) }
 	if strings.TrimSpace(string(out)) != "server.jar" { t.Fatalf("runtime environment expansion failed: %q", string(out)) }
 }
