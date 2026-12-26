@@ -66,7 +66,7 @@ function validatePterodactylEgg(egg, nestNameOverride) {
     if (!object(scripts.installation)) throw new Error('Egg installation script metadata is invalid.');
     safeText(scripts.installation.script || '', 48 * 1024, 'scripts.installation.script');
     if (scripts.installation.container !== undefined) { const containerImage = safeText(scripts.installation.container, 180, 'scripts.installation.container'); if (!IMAGE_RE.test(containerImage)) throw new Error('Egg installation container image is invalid.'); }
-    if (scripts.installation.entrypoint !== undefined && scripts.installation.entrypoint !== null) safeText(scripts.installation.entrypoint, 256, 'scripts.installation.entrypoint');
+    if (scripts.installation.entrypoint !== undefined && scripts.installation.entrypoint !== null) { const entrypoint = safeText(scripts.installation.entrypoint, 32, 'scripts.installation.entrypoint'); if (!['bash','/bin/bash','ash','/bin/ash','sh','/bin/sh'].includes(entrypoint)) throw new Error('Egg installation entrypoint is not supported.'); }
   }
   return { name, author, description, startup, nestName, externalUuid, images, variables, config, scripts, egg };
 }
@@ -136,7 +136,7 @@ function publicEgg(row, includeAdmin = false) {
   const result = {
     id: row.id, externalUuid: row.external_uuid, nest: row.nest_name, name: row.name,
     author: row.author, description: row.description, startup: row.startup,
-    dockerImages: asJson(row.docker_images), variables: asJson(row.variables),
+    dockerImages: asJson(row.docker_images), variables: (asJson(row.variables) || []).filter(v => includeAdmin || v.user_viewable === true),
     enabled: Boolean(row.enabled), createdAt: row.created_at
   };
   if (includeAdmin) {
@@ -159,7 +159,7 @@ async function handleUserEggRoute(req, res, url, h) {
       h.send(res, 404, { error: { code: 'EGG_NOT_FOUND', message: 'Egg not found.' } });
       return true;
     }
-    h.send(res, 200, { data: { egg: publicEgg(result.rows[0]), executionEnabled: false } });
+    h.send(res, 200, { data: { egg: publicEgg(result.rows[0]), startupExecutionEnabled: true, installationScriptsEnabled: true } });
     return true;
   }
   if (url.pathname !== '/api/v1/eggs') return false;
