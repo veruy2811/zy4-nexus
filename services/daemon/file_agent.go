@@ -78,8 +78,11 @@ func listManagedFiles(path string) fileAgentResponse {
 	fd, err := openManagedDirectory(root, parts)
 	if err != nil { return fileAgentResponse{Error: "directory not found or contains a symlink"} }
 	defer syscall.Close(fd)
-	dir := os.NewFile(uintptr(fd), "managed-directory")
+	readFD, dupErr := syscall.Dup(fd)
+	if dupErr != nil { return fileAgentResponse{Error: "directory could not be listed"} }
+	dir := os.NewFile(uintptr(readFD), "managed-directory")
 	entries, err := dir.ReadDir(501)
+	_ = dir.Close()
 	if err != nil && err != io.EOF { return fileAgentResponse{Error: "directory could not be listed"} }
 	if len(entries) > 500 { return fileAgentResponse{Error: "directory contains more than 500 entries"} }
 	result := make([]fileEntry, 0, len(entries))
