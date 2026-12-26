@@ -216,3 +216,29 @@ func TestRunInstallationDockerIntegration(t *testing.T) {
 	if err != nil { t.Fatalf("read installer output: %v", err) }
 	if strings.TrimSpace(string(out)) != "zy4-installer-ok" { t.Fatalf("unexpected installer output: %q", string(out)) }
 }
+
+func TestContainerRunArgsDockerIntegration(t *testing.T) {
+	if os.Getenv("ZY4_DOCKER_INTEGRATION") != "1" { t.Skip("Docker integration is enabled only in CI") }
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := docker(ctx, "pull", "bash:5.2"); err != nil { t.Fatalf("pull runtime smoke-test image: %v", err) }
+	id := time.Now().UnixNano()
+	name := fmt.Sprintf("zy4-it-%d", id)
+	volume := fmt.Sprintf("zy4-data-it-%d", id)
+	if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", volume); err != nil { t.Fatalf("create runtime test volume: %v", err) }
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = docker(cleanup, "rm", "-f", name)
+		_, _ = docker(cleanup, "volume", "rm", volume)
+	}()
+	body := createRequest{
+		Name: name, Image: "bash:5.2", Memory: 256, CPUs: 0.25, VolumeName: volume,
+		Environment: map[string]string{"SERVER_JARFILE": "server.jar"},
+		StartupCommand: "printf '%s' \"$SERVER_JARFILE\" > /home/container/proof.txt; sleep 30",
+	}
+	if _, err := docker(ctx, containerRunArgs(body)...); err != nil { t.Fatalf("create Egg runtime container: %v", err) }
+	out, err := docker(ctx, "exec", name, "cat", "/home/container/proof.txt")
+	if err != nil { t.Fatalf("read runtime output: %v", err) }
+	if strings.TrimSpace(string(out)) != "server.jar" { t.Fatalf("runtime environment expansion failed: %q", string(out)) }
+}
