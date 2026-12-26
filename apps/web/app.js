@@ -100,7 +100,7 @@
     const name = node('input'); name.placeholder = 'Nama node'; name.required = true;
     const fqdn = node('input'); fqdn.placeholder = 'https://node.example.com/'; fqdn.required = true;
     const submit = node('button', 'Buat node', 'btn'); submit.type = 'submit';
-    form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Token hanya ditampilkan sekali; simpan token dari kotak di bawah.'); } catch(err) { setMessage(err.message, true); } });
+    form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE ID: ' + r.node.id + '\nNODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Simpan Node ID dan token; token hanya ditampilkan sekali.'); } catch(err) { setMessage(err.message, true); } });
     p.append(form);
     for (const n of data.nodes || []) {
       const section = node('div', undefined, 'node-image-section');
