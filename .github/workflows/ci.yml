@@ -33,7 +33,7 @@ jobs:
         working-directory: apps/api
       - run: docker build -t zy4-nexus-web-test . && docker run --rm zy4-nexus-web-test nginx -t
         working-directory: apps/web
-      - run: node --check src/server.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js && node --check src/db.js && node --check src/migrate.js
+      - run: node --check src/server.js && node --check src/console.js && node --check src/nodes.js && node --check src/servers.js && node --check src/templates.js && node --check src/db.js && node --check src/migrate.js
         working-directory: apps/api
   node-daemon:
     runs-on: ubuntu-latest
