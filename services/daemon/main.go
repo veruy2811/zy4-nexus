@@ -239,12 +239,19 @@ func installationRunArgs(body createRequest, installName string) []string {
 	return args
 }
 
-type limitedBuffer struct { bytes.Buffer; limit int }
+type limitedBuffer struct { mu sync.Mutex; bytes.Buffer; limit int }
 func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	original := len(p)
 	remaining := b.limit - b.Len()
 	if remaining > 0 { if len(p) > remaining { p = p[:remaining] }; _, _ = b.Buffer.Write(p) }
 	return original, nil
+}
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.String()
 }
 
 func runInstallation(ctx context.Context, body createRequest) error {
