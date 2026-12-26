@@ -111,3 +111,24 @@ func TestValidEnvironmentAllowsEggValuesUpTo1024Bytes(t *testing.T) {
 		t.Fatal("expected unapproved environment key to be rejected")
 	}
 }
+
+func TestContainerRunArgsApplyIsolationDefaults(t *testing.T) {
+	body := createRequest{
+		Name: "zy4-test", Image: "itzg/minecraft-server:java21",
+		Memory: 2048, CPUs: 2, VolumeName: "zy4-data-test",
+		Ports: []portMapping{{HostPort: 25565, ContainerPort: 25565, Protocol: "tcp"}},
+		Environment: map[string]string{"EULA": "TRUE"},
+	}
+	args := containerRunArgs(body)
+	joined := strings.Join(args, " ")
+	for _, required := range []string{"--cap-drop ALL", "--security-opt no-new-privileges:true", "--network bridge", "--pids-limit 256", "--init", "dst=/home/container", "25565:25565/tcp"} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("expected Docker arguments to contain %q; got %s", required, joined)
+		}
+	}
+	for _, forbidden := range []string{"--privileged", "--network host", "type=bind", "/var/run/docker.sock"} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("Docker arguments must not contain %q; got %s", forbidden, joined)
+		}
+	}
+}
