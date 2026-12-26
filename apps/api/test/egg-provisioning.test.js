@@ -22,8 +22,8 @@ test('prepares an enabled Egg with an approved image and resolved startup', () =
     environment: { SERVER_MEMORY: '2048', SERVER_JARFILE: 'server.jar' },
     startupCommand: 'java -Xmx${SERVER_MEMORY}M -jar ${SERVER_JARFILE}',
     usedVariables: ['SERVER_MEMORY', 'SERVER_JARFILE'],
-    installationImage: 'ghcr.io/pterodactyl/installers:alpine',
-    installationScript: 'mkdir -p /mnt/server && echo ${SERVER_JARFILE}'
+    installationImage: 'ghcr.io/pterodactyl/installers:alpine',\n    installationEntrypoint: 'bash',
+    installationScript: 'mkdir -p /mnt/server && echo ${SERVER_JARFILE}',\n    installationEntrypoint: 'bash'
   });
 });
 
