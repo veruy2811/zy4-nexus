@@ -5,7 +5,7 @@ INSTALL_DIR="${ZY4_NEXUS_DIR:-/opt/zy4-nexus}"
 log(){ printf '\033[1;36m[ZY4 Nexus]\033[0m %s\n' "$*"; }
 fail(){ printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 [[ "${EUID}" -eq 0 ]] || fail "Run as root: sudo bash install.sh"
-for bin in git docker openssl; do command -v "$bin" >/dev/null 2>&1 || fail "$bin is required."; done
+for bin in git docker openssl curl; do command -v "$bin" >/dev/null 2>&1 || fail "$bin is required."; done
 docker compose version >/dev/null 2>&1 || fail "Docker Compose plugin is required."
 if [[ -e "$INSTALL_DIR" ]]; then
  [[ -d "$INSTALL_DIR/.git" ]] || fail "$INSTALL_DIR exists and is not a Git checkout. Move it aside first."
@@ -38,10 +38,10 @@ log "MySQL 8.4 is used for new installs. Existing PostgreSQL volumes are left un
 docker compose up -d --build
 log "Waiting for API readiness..."
 for _ in $(seq 1 45); do
- if curl -fsS http://127.0.0.1:4000/ready >/dev/null; then
+ if curl -fsS "http://127.0.0.1:${WEB_PORT:-8080}/ready" >/dev/null; then
   log "API and MySQL are ready."
   log "Web interface: http://127.0.0.1:8080"
-  log "API health:     http://127.0.0.1:4000/health"
+  log "API health:     proxied internally by Nginx at /health"
   exit 0
  fi
  sleep 2

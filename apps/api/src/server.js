@@ -28,9 +28,14 @@ function send(res, status, body) {
   res.end(payload);
 }
 
+function requestIp(req) {
+  // Only trust X-Real-IP when the API has no published host port and traffic enters via the private web proxy.
+  const forwarded = config.trustProxy ? req.headers['x-real-ip'] : null;
+  return typeof forwarded === 'string' && forwarded.length <= 64 ? forwarded : (requestIp(req));
+}
+
 function rateLimit(req, res, bucket, limit, windowMs) {
-  // Use the socket address until an explicit trusted-proxy configuration exists.
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = requestIp(req);
   const key = bucket + ':' + ip;
   const now = Date.now();
   let entry = rateBuckets.get(key);
@@ -110,7 +115,7 @@ function publicUser(user) {
 async function audit(actorId, action, targetId, req) {
   await getPool().query(
     'INSERT INTO audit_logs(actor_user_id, action, target_type, target_id, ip_address) VALUES ($1, $2, $3, $4, $5)',
-    [actorId, action, 'user', targetId || null, req.socket.remoteAddress || null]
+    [actorId, action, 'user', targetId || null, requestIp(req)]
   );
 }
 

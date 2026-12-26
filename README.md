@@ -6,6 +6,7 @@ Self-hosted game-server hosting platform. Original control-plane architecture, M
 
 ## Included
 
+- Nginx web server and reverse proxy for the web panel and API (including WebSocket upgrade support)
 - Docker Compose with MySQL 8.4 LTS and Redis 7
 - MySQL connection pool, readiness checks and ordered schema migrations
 - Registration, login, logout and first-user administrator bootstrap
@@ -26,7 +27,7 @@ Linux server, Docker Engine, Docker Compose plugin, Git and OpenSSL.
 bash <(curl -fsSL https://raw.githubusercontent.com/veruy2811/zy4-nexus/main/scripts/install.sh)
 ```
 
-The installer generates separate MySQL root/application passwords, Redis password, JWT secret and node-token encryption key. Default web/API bindings are localhost only. Configure a TLS reverse proxy before allowing remote access. Never expose MySQL, Redis or the Docker socket publicly.
+The installer generates separate MySQL root/application passwords, Redis password, JWT secret and node-token encryption key. The web Nginx container proxies `/api/*`, `/health` and `/ready` to the private API service. Only the web service is published on localhost by default; the API, MySQL and Redis have no published host ports. Configure TLS at a host-level Nginx or another trusted TLS edge before allowing remote access. Never expose MySQL, Redis or the Docker socket publicly.
 
 ## Database
 

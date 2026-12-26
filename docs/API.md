@@ -49,3 +49,8 @@ Provisioning accepts ownerId, nodeId, name, image or templateId/environment, mem
 ## Operations
 
 MySQL is reachable only on the private Compose network; do not publish port 3306. The default Compose setting permits RSA public-key retrieval for MySQL 8.4 authentication on this isolated network. If you configure verified TLS for the database connection, set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false`. Back up the `mysql_data` volume and node-token encryption key. Existing PostgreSQL data is not automatically migrated.
+
+
+## Nginx reverse proxy
+
+The `web` container runs Nginx and serves the web root. It proxies `/api/`, `/health` and `/ready` to the API over the private Compose network. Upgrade headers and long read timeouts are configured for WebSocket console streams. The API has no published host port; the web container is the only published application entry point. The default host binding is `127.0.0.1:8080`. Put a TLS-enabled host Nginx or equivalent edge proxy in front of this endpoint for public access. Do not publish the API, MySQL or Redis ports.
