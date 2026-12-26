@@ -95,7 +95,7 @@
   };
   const loadNodes = async () => {
     const data = await api('/admin/nodes'), p = panel('Nodes', 'Status koneksi dan kapasitas node.');
-    p.append(table(['Nama', 'Alamat', 'Status', 'CPU', 'RAM', 'Containers'], (data.nodes || []).map(n => [n.name, n.fqdn, n.status, n.cpuCores, n.memoryTotalMb ? n.memoryTotalMb + ' MB' : '—', n.containersCount])));
+    p.append(table(['Nama', 'Node ID', 'Alamat', 'Status', 'CPU', 'RAM', 'Containers'], (data.nodes || []).map(n => [n.name, n.id, n.fqdn, n.status, n.cpuCores, n.memoryTotalMb ? n.memoryTotalMb + ' MB' : '—', n.containersCount])));
     const form = node('form', undefined, 'form-grid'); form.append(node('h3', 'Daftarkan node'));
     const name = node('input'); name.placeholder = 'Nama node'; name.required = true;
     const fqdn = node('input'); fqdn.placeholder = 'https://node.example.com/'; fqdn.required = true;
