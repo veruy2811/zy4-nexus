@@ -13,12 +13,12 @@ button,input{font:inherit}button{cursor:pointer}.hidden,[hidden]{display:none!im
 </head>
 <body>
 <section id="auth" class="auth-wrap" hidden>
-<div class="auth-card"><div class="eyebrow">ZY4 / CONTROL PLANE</div><h1>Masuk ke Nexus.</h1><p>Kelola server game dan node dari satu panel.</p><div id="message" class="message hidden"></div>
+<div class="auth-card"><div class="eyebrow">ZY4 / CONTROL PLANE</div><h1>Masuk ke Nexus.</h1><p>Kelola server game dan node dari satu panel.</p><div id="auth-message" class="message hidden"></div>
 <form id="auth-form" data-mode="login"><input type="hidden" name="mode" value="login"><div id="name-field" hidden><label>Nama</label><input name="name" minlength="2" maxlength="80" placeholder="Nama kamu"></div><div><label>Email</label><input name="email" type="email" autocomplete="email" required placeholder="nama@email.com"></div><div><label>Password</label><input name="password" type="password" autocomplete="current-password" minlength="12" required placeholder="Minimal 12 karakter"></div><button id="auth-submit" class="btn" type="submit">Masuk</button></form><button id="auth-mode" class="link" type="button">Belum punya akun? Daftar</button></div>
 </section>
 <section id="app" class="shell" hidden>
 <aside class="side"><div class="brand">ZY4 / NEXUS</div><nav class="nav"><button data-page="overview" class="active">Overview</button><button data-page="account">Akun</button><button id="admin-nav" data-page="nodes" hidden>Nodes</button><button data-page="servers" id="admin-servers" hidden>Semua Server</button><button data-page="eggs" id="admin-eggs" hidden>Egg Manager</button></nav><div class="side-foot">ZY4 Nexus · Development build</div></aside>
-<main class="main"><header class="top"><div><div class="eyebrow">ZY4 / CONTROL PANEL</div><h1>Dashboard</h1><div class="user"><span id="user-label"></span> · <span id="role-label"></span></div></div><button id="logout" class="btn secondary">Keluar</button></header><div id="message" class="message hidden"></div><div id="content"></div></main>
+<main class="main"><header class="top"><div><div class="eyebrow">ZY4 / CONTROL PANEL</div><h1>Dashboard</h1><div class="user"><span id="user-label"></span> · <span id="role-label"></span></div></div><button id="logout" class="btn secondary">Keluar</button></header><div id="app-message" class="message hidden"></div><div id="content"></div></main>
 </section>
 <script src="/app.js" defer></script>
 </body></html>
