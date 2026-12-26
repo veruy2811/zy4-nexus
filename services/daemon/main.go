@@ -196,6 +196,33 @@ func validEnvironment(environment map[string]string, allowed map[string]bool) bo
 	return true
 }
 
+func containerRunArgs(body createRequest) []string {
+	args := []string{"run", "-d", "--init", "--name", body.Name,
+		"--label", "zy4.nexus.managed=true",
+		"--label", "zy4.nexus.name=" + body.Name,
+		"--memory", fmt.Sprintf("%dm", body.Memory),
+		"--cpus", strconv.FormatFloat(body.CPUs, 'f', 2, 64),
+		"--pids-limit", "256",
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges:true",
+		"--network", "bridge",
+		"--restart", "unless-stopped",
+		"--mount", "type=volume,src=" + body.VolumeName + ",dst=/home/container"}
+	for _, port := range body.Ports {
+		args = append(args, "--publish", fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol))
+	}
+	envKeys := make([]string, 0, len(body.Environment))
+	for key := range body.Environment {
+		envKeys = append(envKeys, key)
+	}
+	sort.Strings(envKeys)
+	for _, key := range envKeys {
+		args = append(args, "--env", key+"="+body.Environment[key])
+	}
+	args = append(args, body.Image)
+	return args
+}
+
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -266,22 +293,7 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"persistent volume creation failed"})
 			return
 		}
-		args := []string{"run", "-d", "--name", body.Name,
-			"--label", "zy4.nexus.managed=true",
-			"--label", "zy4.nexus.name=" + body.Name,
-			"--memory", fmt.Sprintf("%dm", body.Memory),
-			"--cpus", strconv.FormatFloat(body.CPUs, 'f', 2, 64),
-			"--pids-limit", "256",
-			"--restart", "unless-stopped",
-			"--mount", "type=volume,src=" + body.VolumeName + ",dst=/home/container"}
-		for _, port := range body.Ports {
-			args = append(args, "--publish", fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol))
-		}
-		envKeys := make([]string, 0, len(body.Environment))
-		for key := range body.Environment { envKeys = append(envKeys, key) }
-		sort.Strings(envKeys)
-		for _, key := range envKeys { args = append(args, "--env", key+"="+body.Environment[key]) }
-		args = append(args, body.Image)
+		args := containerRunArgs(body)
 		out, err := docker(ctx, args...)
 		if err != nil {
 			_, _ = docker(context.Background(), "volume", "rm", body.VolumeName)
