@@ -55,7 +55,7 @@ function rateLimit(req, res, bucket, limit, windowMs) {
   return true;
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = config.bodyLimitBytes) {
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') {
     const error = new Error('Content-Type must be application/json');
@@ -66,7 +66,7 @@ async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > config.bodyLimitBytes) {
+    if (size > maxBytes) {
       const error = new Error('Request body is too large');
       error.status = 413;
       throw error;
@@ -240,7 +240,7 @@ async function route(req, res) {
 
     if (await handleAdminNodeRoute(req, res, url, admin, { send, readJson })) return;
     if (await handleAdminTemplateRoute(req, res, url, admin, { send, readJson })) return;
-    if (await handleAdminEggRoute(req, res, url, admin, { send, readJson })) return;
+    if (await handleAdminEggRoute(req, res, url, admin, { send, readJson: req => readJson(req, 300 * 1024) })) return;
     if (await handleAdminServerRoute(req, res, url, admin, { send, readJson })) return;
 
     if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') {
