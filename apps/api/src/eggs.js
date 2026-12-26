@@ -215,4 +215,51 @@ async function handleAdminEggRoute(req, res, url, admin, h) {
   return false;
 }
 
-module.exports = { validatePterodactylEgg, normalizeGithubEggUrl, importPterodactylEgg, handleUserEggRoute, handleAdminEggRoute, publicEgg };
+
+function validateEggVariableValue(variable, value) {
+  const rules = String(variable.rules || '').split('|').filter(Boolean);
+  if (rules.includes('required') && (value === '' || value === null || value === undefined)) {
+    return 'required';
+  }
+  if (value === '' || value === null || value === undefined) return null;
+  if (rules.includes('string') && typeof value !== 'string') return 'string';
+  if (rules.includes('integer') && !/^-?\\d+$/.test(String(value))) return 'integer';
+  if (rules.includes('numeric') && !Number.isFinite(Number(value))) return 'numeric';
+  if (rules.includes('boolean') && !['0','1','true','false'].includes(String(value).toLowerCase())) return 'boolean';
+  for (const rule of rules) {
+    const match = /^(min|max):(\\d+)$/.exec(rule);
+    if (!match) continue;
+    const limit = Number(match[2]);
+    const actual = rules.includes('numeric') || rules.includes('integer') ? Number(value) : String(value).length;
+    if ((match[1] === 'min' && actual < limit) || (match[1] === 'max' && actual > limit)) return rule;
+  }
+  const allowed = rules.find(rule => rule.startsWith('in:'));
+  if (allowed && !allowed.slice(3).split(',').includes(String(value))) return 'in';
+  return null;
+}
+
+function resolveEggVariables(egg, supplied = {}) {
+  if (!object(supplied)) return { error: 'INVALID_ENVIRONMENT' };
+  const definitions = egg.variables || [];
+  const known = new Set(definitions.map(v => v.env_variable));
+  for (const key of Object.keys(supplied)) {
+    if (!known.has(key)) return { error: 'UNKNOWN_ENVIRONMENT_KEY', key };
+  }
+  const environment = {};
+  for (const variable of definitions) {
+    const key = variable.env_variable;
+    const hasValue = Object.prototype.hasOwnProperty.call(supplied, key);
+    if (hasValue && variable.user_editable !== true) return { error: 'ENVIRONMENT_NOT_EDITABLE', key };
+    const raw = hasValue ? supplied[key] : variable.default_value;
+    const value = raw === null || raw === undefined ? '' : String(raw);
+    if (value.length > 1024 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(value)) {
+      return { error: 'INVALID_ENVIRONMENT_VALUE', key };
+    }
+    const failure = validateEggVariableValue(variable, value);
+    if (failure) return { error: 'INVALID_ENVIRONMENT_VALUE', key, rule: failure };
+    environment[key] = value;
+  }
+  return { environment };
+}
+
+module.exports = { validateEggVariableValue, resolveEggVariables, validatePterodactylEgg, normalizeGithubEggUrl, importPterodactylEgg, handleUserEggRoute, handleAdminEggRoute, publicEgg };
