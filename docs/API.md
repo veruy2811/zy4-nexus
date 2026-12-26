@@ -61,3 +61,13 @@ The `web` container runs Nginx and serves the web root. It proxies `/api/`, `/he
 ## Live console
 
 The browser first requests a short-lived, single-use console ticket using its normal bearer-authenticated API request, then opens the returned WebSocket path with that ticket. The API verifies server ownership again before connecting to the node daemon over HTTPS. The daemon streams only Docker stdout/stderr for a ZY4-managed container. The stream is read-only and does not execute commands. Nginx proxies WebSocket upgrades and disables response buffering for API streams.
+
+
+## Pterodactyl Egg compatibility
+
+- `POST /api/v1/admin/eggs/import` — import a Pterodactyl Egg JSON object as `{"egg": {...}, "nestName": "Minecraft"}`. The optional `nestName` overrides the import grouping.
+- `GET /api/v1/admin/eggs` — list imported Eggs and their retained configuration metadata.
+- `GET /api/v1/admin/eggs/{uuid}/export` — export the original imported Egg JSON.
+- `GET /api/v1/eggs` — list enabled Eggs for authenticated users.
+
+The importer accepts common Pterodactyl Egg v2 fields (name, author, description, startup, docker_images, config, scripts and variables), validates image references and variable definitions, and stores the original JSON in MySQL. Installation scripts and config metadata are retained as **inert data only**: importing an Egg never executes its script. Docker image selection and startup-variable execution are not yet wired into server provisioning; those require the subsequent runtime compatibility and sandbox implementation. Templates remain available during this transition.
