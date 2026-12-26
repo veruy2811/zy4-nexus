@@ -399,6 +399,8 @@ func (a *app) routes() http.Handler {
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"id":strings.TrimSpace(string(out)),"name":body.Name,"volumeName":body.VolumeName,"status":"created"})
 	}))
+	mux.HandleFunc("GET /v1/containers/{name}/files", a.containerFiles("list"))
+	mux.HandleFunc("GET /v1/containers/{name}/files/read", a.containerFiles("read"))
 	mux.HandleFunc("GET /v1/containers/{name}/logs", a.containerLogs())
 	mux.HandleFunc("POST /v1/containers/{name}/start", a.containerAction("start"))
 	mux.HandleFunc("POST /v1/containers/{name}/stop", a.containerAction("stop"))
@@ -588,6 +590,7 @@ func heartbeatLoop(ctx context.Context, cfg config) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--file-agent" { runFileAgent(); return }
 	cfg, err := loadConfig()
 	if err != nil { log.Fatal(err) }
 	if cfg.Listen != "127.0.0.1:4080" && (os.Getenv("TLS_CERT_FILE") == "" || os.Getenv("TLS_KEY_FILE") == "") {
