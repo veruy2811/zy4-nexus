@@ -163,7 +163,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error":"application/json required"})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 40*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -238,7 +238,7 @@ func (a *app) routes() http.Handler {
 			return
 		}
 		for key, value := range body.Environment {
-			if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !a.cfg.AllowedEnvKeys[key] || len(value) > 256 || strings.ContainsAny(value, "\x00\r\n") {
+			if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !a.cfg.AllowedEnvKeys[key] || len(value) > 1024 || strings.ContainsAny(value, "\x00\r\n") {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error":"environment variable is not allowed or has an invalid value"})
 				return
 			}
