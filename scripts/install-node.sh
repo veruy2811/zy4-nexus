@@ -37,7 +37,8 @@ case "$ARCH" in
   *) fail "Unsupported CPU architecture: $ARCH" ;;
 esac
 
-TMP="$(mktemp -d)"
+export PATH="/usr/local/go/bin:$PATH"
+TMP="$(mktemp -d")"
 cleanup(){ rm -rf "$TMP"; }
 trap cleanup EXIT
 
