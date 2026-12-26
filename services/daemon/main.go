@@ -168,7 +168,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error":"application/json required"})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 96*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 128*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -219,7 +219,7 @@ func installationRunArgs(body createRequest, installName string) []string {
 	args := []string{"run", "--rm", "--name", installName,
 		"--memory", fmt.Sprintf("%dm", memory),
 		"--cpus", strconv.FormatFloat(cpus, 'f', 2, 64),
-		"--pids-limit", "128", "--cap-drop", "ALL",
+		"--pids-limit", "128", "--cap-drop", "ALL", "--cap-add", "CHOWN",
 		"--security-opt", "no-new-privileges:true", "--network", "bridge",
 		"--mount", "type=volume,src=" + body.VolumeName + ",dst=/mnt/server",
 		"--workdir", "/mnt/server"}
@@ -340,14 +340,14 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"requested resources exceed node policy"})
 			return
 		}
-		if !namePattern.MatchString(body.VolumeName) || !strings.HasPrefix(body.VolumeName, "zy4-data-") || len(body.Ports) > 16 || len(body.Environment) > 32 {
+		if !namePattern.MatchString(body.VolumeName) || !strings.HasPrefix(body.VolumeName, "zy4-data-") || len(body.Ports) > 16 || len(body.Environment) > 64 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume, environment, or port mapping"})
 			return
 		}
 		if !validStartupCommand(body.StartupCommand) || !validInstallationScript(body.InstallationScript) ||
 			(body.InstallationScript != "" && (!imagePattern.MatchString(body.InstallationImage) || !a.cfg.AllowedImage[body.InstallationImage])) ||
 			(body.InstallationScript == "" && body.InstallationImage != "") {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"startup command is invalid or exceeds 2048 bytes"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"startup or installation script is invalid or exceeds its size limit"})
 			return
 		}
 		if !validEnvironment(body.Environment, a.cfg.AllowedEnvKeys) {
