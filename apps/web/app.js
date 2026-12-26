@@ -94,7 +94,23 @@
     const nest = node('input'); nest.placeholder = 'Nama nest (opsional)';
     const submit = node('button', 'Import Egg', 'btn'); submit.type = 'submit';
     form.append(url, nest, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { await api('/admin/eggs/import-url', { method: 'POST', body: JSON.stringify({ url: url.value, ...(nest.value ? { nestName: nest.value } : {}) }) }); setMessage('Egg berhasil diimpor.'); await loadEggs(); } catch(err) { setMessage(err.message, true); } });
-    p.append(form); $('#content').replaceChildren(p);
+    p.append(form);
+    const jsonForm = node('form', undefined, 'form-grid'); jsonForm.append(node('h3', 'Import Egg dari file JSON'));
+    const file = node('input'); file.type = 'file'; file.accept = '.json,application/json'; file.required = true;
+    const fileNest = node('input'); fileNest.placeholder = 'Nama nest (opsional)';
+    const fileSubmit = node('button', 'Import file JSON', 'btn secondary'); fileSubmit.type = 'submit';
+    jsonForm.append(file, fileNest, fileSubmit);
+    jsonForm.addEventListener('submit', async e => {
+      e.preventDefault(); const selected = file.files && file.files[0]; if (!selected) return;
+      if (selected.size > 256 * 1024) { setMessage('File Egg melebihi batas 256 KiB.', true); return; }
+      fileSubmit.disabled = true;
+      try {
+        const egg = JSON.parse(await selected.text());
+        await api('/admin/eggs/import', { method: 'POST', body: JSON.stringify({ egg, ...(fileNest.value ? { nestName: fileNest.value } : {}) }) });
+        setMessage('Egg JSON berhasil diimpor. Script tetap inert dan belum dijalankan.'); await loadEggs();
+      } catch(err) { setMessage(err instanceof SyntaxError ? 'File bukan JSON yang valid.' : err.message, true); fileSubmit.disabled = false; }
+    });
+    p.append(jsonForm); $('#content').replaceChildren(p);
   };
   const loadEggCatalog = async () => {
     const data = await api('/eggs'), p = panel('Katalog Egg', 'Pilih template server dari koleksi Egg Pterodactyl yang sudah diimpor admin.');
