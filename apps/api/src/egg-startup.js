@@ -5,8 +5,8 @@
 // environment values into shell source.
 const ENV_KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-function compileEggStartup(startup, environment) {
-  if (typeof startup !== 'string' || startup.length > 2048) {
+function compileEggStartup(startup, environment, maxLength = 2048) {
+  if (typeof startup !== 'string' || startup.length > maxLength) {
     return { error: 'INVALID_STARTUP_TEMPLATE' };
   }
   if (!environment || typeof environment !== 'object' || Array.isArray(environment)) {
