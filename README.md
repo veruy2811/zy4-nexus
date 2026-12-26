@@ -55,5 +55,5 @@ CI runs database integration tests against MySQL 8.4, including migration idempo
 - Never mount the Docker socket into the public API or web container.
 - The daemon Docker socket is root-equivalent.
 - Rate limiting is process-local; use a shared limiter before scaling API replicas.
-- Console log streaming is API-ready but the browser console, file manager, backups, scheduler, billing, Egg installation scripts, complete Egg compatibility, and production validation are still under development. Egg startup commands are executed inside approved Linux containers through `/bin/bash`; imported installation scripts remain inert and are never executed on the host.
+- Browser log console is available (output-only). File manager, backups, scheduler, billing, complete Egg compatibility, and production validation remain under development. Egg startup commands run inside approved Linux containers; installation scripts run in disposable, resource-limited helper containers with access only to the server volume.
 - The installer has not yet been validated on a clean production host. Do not expose this development build publicly.
