@@ -226,7 +226,7 @@ func TestContainerRunArgsDockerIntegration(t *testing.T) {
 	if os.Getenv("ZY4_DOCKER_INTEGRATION") != "1" { t.Skip("Docker integration is enabled only in CI") }
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if _, err := docker(ctx, "pull", "ubuntu:24.04"); err != nil { t.Fatalf("pull runtime smoke-test image: %v", err) }
+	if _, err := docker(ctx, "pull", "alpine:3.21"); err != nil { t.Fatalf("pull runtime smoke-test image: %v", err) }
 	id := time.Now().UnixNano()
 	name := fmt.Sprintf("zy4-it-%d", id)
 	volume := fmt.Sprintf("zy4-data-it-%d", id)
@@ -291,11 +291,12 @@ func TestFileAgentDockerIntegration(t *testing.T) {
 		_, _ = docker(cleanup, "volume", "rm", volume)
 	}()
 	setup := "mkdir -p /home/container/real && printf file-agent-ok > /home/container/real/proof.txt && ln -s /etc /home/container/escape && tail -f /dev/null"
-	if _, err := docker(ctx, "run", "-d", "--name", name, "--mount", "type=volume,src="+volume+",dst=/home/container", "ubuntu:24.04", "/bin/bash", "-c", setup); err != nil {
+	if _, err := docker(ctx, "run", "-d", "--name", name, "--mount", "type=volume,src="+volume+",dst=/home/container", "alpine:3.21", "/bin/ash", "-c", setup); err != nil {
 		t.Fatalf("start file-agent test container: %v", err)
 	}
 	binary := filepath.Join(t.TempDir(), "zy4-nexus-daemon")
 	build := exec.CommandContext(ctx, "go", "build", "-o", binary, ".")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if output, err := build.CombinedOutput(); err != nil { t.Fatalf("build file-agent binary: %v: %s", err, output) }
 	invoke := func(request fileAgentRequest) fileAgentResponse {
 		t.Helper()
