@@ -113,3 +113,20 @@ test('public Egg detail exposes startup metadata and variables but not install s
   assert.equal(Object.hasOwn(result, 'config'), false);
   assert.equal(Object.hasOwn(result, 'eggJson'), false);
 });
+
+test('public Egg projection hides variables marked not user-viewable', () => {
+  const row = {
+    id: 'egg-id', external_uuid: null, nest_name: 'Games', name: 'Example',
+    author: '', description: '', startup: 'run', docker_images: { Java: 'java:21' },
+    variables: [
+      { name: 'Visible', env_variable: 'VISIBLE', default_value: 'ok', user_viewable: true, user_editable: true },
+      { name: 'Secret', env_variable: 'SECRET', default_value: 'hidden-value', user_viewable: false, user_editable: false }
+    ],
+    enabled: 1, created_at: new Date()
+  };
+  const user = publicEgg(row);
+  assert.deepEqual(user.variables.map(v => v.env_variable), ['VISIBLE']);
+  assert.equal(JSON.stringify(user).includes('hidden-value'), false);
+  const admin = publicEgg(row, true);
+  assert.equal(admin.variables.length, 2);
+});
