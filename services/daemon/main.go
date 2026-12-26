@@ -187,6 +187,15 @@ func docker(ctx context.Context, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func validEnvironment(environment map[string]string, allowed map[string]bool) bool {
+	for key, value := range environment {
+		if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !allowed[key] || len(value) > 1024 || strings.ContainsAny(value, "\\x00\\r\\n") {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -237,11 +246,9 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume, environment, or port mapping"})
 			return
 		}
-		for key, value := range body.Environment {
-			if !regexp.MustCompile("^[A-Z][A-Z0-9_]{0,63}$").MatchString(key) || !a.cfg.AllowedEnvKeys[key] || len(value) > 1024 || strings.ContainsAny(value, "\x00\r\n") {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error":"environment variable is not allowed or has an invalid value"})
-				return
-			}
+		if !validEnvironment(body.Environment, a.cfg.AllowedEnvKeys) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"environment variable is not allowed or has an invalid value"})
+			return
 		}
 		seenPorts := make(map[string]bool)
 		for _, port := range body.Ports {
