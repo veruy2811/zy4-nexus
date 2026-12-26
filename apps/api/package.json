@@ -10,7 +10,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "mysql2": "^3.14.0"
+    "mysql2": "^3.14.0",
+    "ws": "^8.18.3"
   },
   "engines": {
     "node": ">=20"
