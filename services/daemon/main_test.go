@@ -1,12 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
 	"strings"
 	"testing"
 	"time"
@@ -248,4 +253,72 @@ func TestContainerRunArgsDockerIntegration(t *testing.T) {
 	out, err := docker(ctx, "run", "--rm", "--network", "none", "--mount", "type=volume,src="+volume+",dst=/home/container", "ubuntu:24.04", "/bin/bash", "-c", "cat /home/container/proof.txt")
 	if err != nil { t.Fatalf("read runtime output: %v", err) }
 	if strings.TrimSpace(string(out)) != "server.jar" { t.Fatalf("runtime environment expansion failed: %q", string(out)) }
+}
+
+func TestSplitManagedPathRejectsTraversal(t *testing.T) {
+	for _, value := range []string{"../etc/passwd", "/etc/passwd", "safe/../secret", "safe//file", "safe\\\\file", "."} {
+		if _, err := splitManagedPath(value); err == nil { t.Fatalf("unsafe path accepted: %q", value) }
+	}
+	parts, err := splitManagedPath("worlds/test/server.properties")
+	if err != nil || len(parts) != 3 { t.Fatalf("valid relative path rejected: %#v %v", parts, err) }
+}
+
+func TestOpenManagedDirectoryRejectsSymlinkTraversal(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil { t.Fatal(err) }
+	fd, err := syscall.Open(root, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil { t.Fatal(err) }
+	defer syscall.Close(fd)
+	if _, err := openManagedDirectory(fd, []string{"escape"}); err == nil {
+		t.Fatal("symlink traversal was accepted")
+	}
+}
+
+func TestFileAgentDockerIntegration(t *testing.T) {
+	if os.Getenv("ZY4_DOCKER_INTEGRATION") != "1" { t.Skip("Docker integration is enabled only in CI") }
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if _, err := docker(ctx, "pull", "ubuntu:24.04"); err != nil { t.Fatalf("pull file-agent test image: %v", err) }
+	id := time.Now().UnixNano()
+	name := fmt.Sprintf("zy4-files-it-%d", id)
+	volume := fmt.Sprintf("zy4-data-files-%d", id)
+	if _, err := docker(ctx, "volume", "create", "--label", "zy4.nexus.managed=true", volume); err != nil { t.Fatalf("create file-agent test volume: %v", err) }
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = docker(cleanup, "rm", "-f", name)
+		_, _ = docker(cleanup, "volume", "rm", volume)
+	}()
+	setup := "mkdir -p /home/container/real && printf file-agent-ok > /home/container/real/proof.txt && ln -s /etc /home/container/escape && tail -f /dev/null"
+	if _, err := docker(ctx, "run", "-d", "--name", name, "--mount", "type=volume,src="+volume+",dst=/home/container", "ubuntu:24.04", "/bin/bash", "-c", setup); err != nil {
+		t.Fatalf("start file-agent test container: %v", err)
+	}
+	binary := filepath.Join(t.TempDir(), "zy4-nexus-daemon")
+	build := exec.CommandContext(ctx, "go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil { t.Fatalf("build file-agent binary: %v: %s", err, output) }
+	invoke := func(request fileAgentRequest) fileAgentResponse {
+		t.Helper()
+		agentPath := fmt.Sprintf("/tmp/.zy4-file-agent-%d", time.Now().UnixNano())
+		if _, err := docker(ctx, "cp", binary, name+":"+agentPath); err != nil { t.Fatalf("copy file agent: %v", err) }
+		payload, _ := json.Marshal(request)
+		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, agentPath, "--file-agent")
+		cmd.Stdin = bytes.NewReader(payload)
+		output, err := cmd.CombinedOutput()
+		if err != nil { t.Fatalf("invoke file agent: %v: %s", err, output) }
+		var response fileAgentResponse
+		if err := json.Unmarshal(output, &response); err != nil { t.Fatalf("decode file agent response: %v: %s", err, output) }
+		return response
+	}
+	listed := invoke(fileAgentRequest{Operation: "list", Path: ""})
+	if !listed.OK { t.Fatalf("list volume failed: %s", listed.Error) }
+	foundSymlink := false
+	for _, entry := range listed.Entries { if entry.Name == "escape" && entry.Kind == "symlink" { foundSymlink = true } }
+	if !foundSymlink { t.Fatal("file agent did not identify symlink entry") }
+	read := invoke(fileAgentRequest{Operation: "read", Path: "real/proof.txt"})
+	if !read.OK { t.Fatalf("read managed file failed: %s", read.Error) }
+	decoded, err := base64.StdEncoding.DecodeString(read.ContentBase64)
+	if err != nil || string(decoded) != "file-agent-ok" { t.Fatalf("unexpected file contents: %q (%v)", decoded, err) }
+	blocked := invoke(fileAgentRequest{Operation: "read", Path: "escape/passwd"})
+	if blocked.OK || !strings.Contains(blocked.Error, "symlink") { t.Fatalf("symlink escape was not blocked: %#v", blocked) }
 }
