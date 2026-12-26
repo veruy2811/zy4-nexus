@@ -29,6 +29,9 @@ All require an active administrator bearer token.
 - `POST /api/v1/admin/nodes` — enroll a node with `{ "name": "Node SG", "fqdn": "https://node.example.com/" }`
 - `POST /api/v1/admin/nodes/{uuid}/rotate-token` — rotate node token
 - `PATCH /api/v1/admin/nodes/{uuid}/status` — activate or disable a node
+- `GET /api/v1/admin/nodes/{uuid}/images` — list per-node approved Docker image references
+- `POST /api/v1/admin/nodes/{uuid}/images` — approve `{ "image": "ghcr.io/vendor/image:tag" }` for a node
+- `DELETE /api/v1/admin/nodes/{uuid}/images/{approvalUuid}` — revoke an image approval
 - `GET /api/v1/admin/templates` and `POST /api/v1/admin/templates` — manage templates
 - `GET /api/v1/admin/servers` — list servers
 - `POST /api/v1/admin/servers` — provision a server for an active user
@@ -71,4 +74,4 @@ The browser first requests a short-lived, single-use console ticket using its no
 - `GET /api/v1/admin/eggs/{uuid}/export` — export the original imported Egg JSON.
 - `GET /api/v1/eggs` — list enabled Eggs for authenticated users.
 
-The importer accepts common Pterodactyl Egg v2 fields (name, author, description, startup, docker_images, config, scripts and variables), validates image references and variable definitions, and stores the original JSON in MySQL. Installation scripts and config metadata are retained as **inert data only**: importing an Egg never executes its script. Docker image selection and startup-variable execution are not yet wired into server provisioning; those require the subsequent runtime compatibility and sandbox implementation. Templates remain available during this transition.
+The importer accepts common Pterodactyl Egg v2 fields (name, author, description, startup, docker_images, config, scripts and variables), validates image references and variable definitions, and stores the original JSON in MySQL. Installation scripts and config metadata are retained as **inert data only**: importing an Egg never executes its script. Per-node image approval records are now available. Approval is an additional control-plane policy only: the exact image must also be present in that node daemon's `ALLOWED_IMAGES` configuration. Egg-based provisioning, startup-variable execution, installation scripts and config transformations are not yet wired into server provisioning; these require the subsequent runtime compatibility and sandbox implementation. Templates remain available during this transition.
