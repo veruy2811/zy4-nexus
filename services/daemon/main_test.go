@@ -73,17 +73,19 @@ func TestConsoleLogsRequiresNodeAuthentication(t *testing.T) {
 	}
 }
 
-func TestCreateRequestAcceptsBoundedLargeEnvironment(t *testing.T) {
-	env := make(map[string]string, 24)
-	for i := 0; i < 24; i++ {
-		env[fmt.Sprintf("EGG_VAR_%02d", i)] = strings.Repeat("x", 900)
+func TestCreateRequestAcceptsEggScriptAnd64EnvironmentValues(t *testing.T) {
+	env := make(map[string]string, 64)
+	for i := 0; i < 64; i++ {
+		env[fmt.Sprintf("EGG_VAR_%02d", i)] = strings.Repeat("x", 1024)
 	}
 	payload, err := json.Marshal(createRequest{
 		Name: "zy4-test", Image: "itzg/minecraft-server:java21",
 		Memory: 1024, CPUs: 1, VolumeName: "zy4-data-test", Environment: env,
+		InstallationImage: "ghcr.io/pterodactyl/installers:alpine",
+		InstallationScript: strings.Repeat("x", 48*1024),
 	})
 	if err != nil { t.Fatal(err) }
-	if len(payload) <= 4096 || len(payload) > 40*1024 {
+	if len(payload) <= 96*1024 || len(payload) > 128*1024 {
 		t.Fatalf("test payload size outside expected range: %d", len(payload))
 	}
 	req := httptest.NewRequest("POST", "/", strings.NewReader(string(payload)))
@@ -91,9 +93,11 @@ func TestCreateRequestAcceptsBoundedLargeEnvironment(t *testing.T) {
 	rec := httptest.NewRecorder()
 	var body createRequest
 	if !decodeBody(rec, req, &body) {
-		t.Fatalf("bounded Egg environment payload rejected: status %d", rec.Code)
+		t.Fatalf("bounded Egg script and environment payload rejected: status %d", rec.Code)
 	}
-	if len(body.Environment) != 24 { t.Fatalf("expected 24 environment values, got %d", len(body.Environment)) }
+	if len(body.Environment) != 64 || len(body.InstallationScript) != 48*1024 {
+		t.Fatalf("Egg payload decoded incorrectly: env=%d script=%d", len(body.Environment), len(body.InstallationScript))
+	}
 }
 
 func TestValidEnvironmentAllowsEggValuesUpTo1024Bytes(t *testing.T) {
@@ -167,7 +171,7 @@ func TestInstallationRunArgsAreIsolated(t *testing.T) {
 	}
 	args := installationRunArgs(body, "zy4-install-test")
 	joined := strings.Join(args, " ")
-	for _, required := range []string{"--rm", "--network bridge", "--cap-drop ALL", "--security-opt no-new-privileges:true", "--pids-limit 128", "dst=/mnt/server", "--entrypoint /bin/bash", "ghcr.io/pterodactyl/installers:alpine", "-c echo install"} {
+	for _, required := range []string{"--rm", "--network bridge", "--cap-drop ALL", "--cap-add CHOWN", "--security-opt no-new-privileges:true", "--pids-limit 128", "dst=/mnt/server", "--entrypoint /bin/bash", "ghcr.io/pterodactyl/installers:alpine", "-c echo install"} {
 		if !strings.Contains(joined, required) { t.Fatalf("missing installer isolation option %q: %s", required, joined) }
 	}
 	for _, forbidden := range []string{"--privileged", "--network host", "type=bind", "/var/run/docker.sock"} {
