@@ -84,5 +84,5 @@ test('Egg variable resolver rejects unknown, locked, control-character and inval
   assert.equal(resolveEggVariables(source, { UNKNOWN: 'x' }).error, 'UNKNOWN_ENVIRONMENT_KEY');
   assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'server.jar' }).error, 'ENVIRONMENT_NOT_EDITABLE');
   source.variables[0].user_editable = true;
-  assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'bad\\nvalue' }).error, 'INVALID_ENVIRONMENT_VALUE');
+  assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'bad\nvalue' }).error, 'INVALID_ENVIRONMENT_VALUE');
 });
