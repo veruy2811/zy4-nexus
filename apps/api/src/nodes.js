@@ -4,9 +4,30 @@ const {getPool}=require('./db');
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NAME_RE=/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{1,63}$/;
 function validDockerImageRef(image){
- if(typeof image!=='string'||image.length>190)return false;
- const pattern=/^[a-z0-9][a-z0-9._/-]{0,150}(?::[a-zA-Z0-9_.-]{1,64})?(?:@sha256:[a-f0-9]{64})?$/;
- return pattern.test(image)&&!image.includes('..')&&!image.includes('//')&&!image.startsWith('/')&&!image.endsWith('/');
+ if(typeof image!=='string'||image.length<1||image.length>190||/[\\s\\u0000-\\u001f\\u007f]/.test(image))return false;
+ const digestParts=image.split('@');
+ if(digestParts.length>2)return false;
+ let nameAndTag=digestParts[0];
+ if(digestParts.length===2&&!/^sha256:[a-f0-9]{64}$/.test(digestParts[1]))return false;
+ let tag='';
+ const slash=nameAndTag.lastIndexOf('/'),colon=nameAndTag.lastIndexOf(':');
+ if(colon>slash){tag=nameAndTag.slice(colon+1);nameAndTag=nameAndTag.slice(0,colon);if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(tag))return false;}
+ if(!nameAndTag||nameAndTag.length>160||nameAndTag.startsWith('/')||nameAndTag.endsWith('/')||nameAndTag.includes('//'))return false;
+ const parts=nameAndTag.split('/');
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.length>255))return false;
+ let repositoryParts=parts;
+ const first=parts[0];
+ if(parts.length>1&&(first.includes('.')||first.includes(':')||first==='localhost')){
+  const hostPort=first.split(':');
+  if(hostPort.length>2)return false;
+  const host=hostPort[0];
+  if(host!=='localhost'&&!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(host))return false;
+  if(hostPort.length===2&&(!/^[0-9]{1,5}$/.test(hostPort[1])||Number(hostPort[1])<1||Number(hostPort[1])>65535))return false;
+  repositoryParts=parts.slice(1);
+ }
+ if(repositoryParts.length<1)return false;
+ const component=/^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*$/;
+ return repositoryParts.every(part=>component.test(part));
 }
 function tokenHash(t){return crypto.createHash('sha256').update(t).digest('hex');}
 function makeToken(){return crypto.randomBytes(48).toString('base64url');}
