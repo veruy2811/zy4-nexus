@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validatePterodactylEgg, normalizeGithubEggUrl } = require('../src/eggs');
+const { validatePterodactylEgg, normalizeGithubEggUrl, resolveEggVariables } = require('../src/eggs');
 
 function egg(overrides = {}) {
   return {
@@ -63,4 +63,26 @@ test('GitHub Egg URL normalization accepts only public HTTPS GitHub files', () =
   assert.throws(() => normalizeGithubEggUrl('http://raw.githubusercontent.com/a/b/main/egg.json'), /HTTPS/);
   assert.throws(() => normalizeGithubEggUrl('https://example.com/egg.json'), /Only/);
   assert.throws(() => normalizeGithubEggUrl('https://github.com/owner/repo/issues/1'), /blob/);
+});
+
+test('Egg variable resolver applies defaults and validates common Pterodactyl rules', () => {
+  const source = egg();
+  source.variables.push({
+    name: 'Server Port', description: 'Port', env_variable: 'SERVER_PORT',
+    default_value: '25565', user_viewable: true, user_editable: true,
+    rules: 'required|integer|min:1024|max:65535', field_type: 'text'
+  });
+  const resolved = resolveEggVariables(source, { SERVER_JARFILE: 'paper.jar', SERVER_PORT: '25570' });
+  assert.deepEqual(resolved.environment, { SERVER_JARFILE: 'paper.jar', SERVER_PORT: '25570' });
+  assert.equal(resolveEggVariables(source, {}).environment.SERVER_PORT, '25565');
+  assert.equal(resolveEggVariables(source, { SERVER_PORT: 'not-a-port' }).error, 'INVALID_ENVIRONMENT_VALUE');
+});
+
+test('Egg variable resolver rejects unknown, locked, control-character and invalid values', () => {
+  const source = egg();
+  source.variables[0].user_editable = false;
+  assert.equal(resolveEggVariables(source, { UNKNOWN: 'x' }).error, 'UNKNOWN_ENVIRONMENT_KEY');
+  assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'server.jar' }).error, 'ENVIRONMENT_NOT_EDITABLE');
+  source.variables[0].user_editable = true;
+  assert.equal(resolveEggVariables(source, { SERVER_JARFILE: 'bad\\nvalue' }).error, 'INVALID_ENVIRONMENT_VALUE');
 });
