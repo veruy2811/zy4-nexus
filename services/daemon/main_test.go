@@ -60,3 +60,13 @@ func TestLoadConfigRejectsInvalidEnvironmentKey(t *testing.T) {
 		t.Fatal("expected invalid environment key to be rejected")
 	}
 }
+
+func TestConsoleLogsRequiresNodeAuthentication(t *testing.T) {
+	a := &app{cfg: config{Token: strings.Repeat("x", 64)}}
+	req := httptest.NewRequest("GET", "/v1/containers/zy4-demo/logs?tail=100", nil)
+	res := httptest.NewRecorder()
+	a.routes().ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("expected unauthorized console request, got %d", res.Code)
+	}
+}
