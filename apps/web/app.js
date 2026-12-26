@@ -71,9 +71,22 @@
     p.append(form); $('#content').replaceChildren(p);
   };
   const loadAdminServers = async () => {
-    const data = await api('/admin/servers'), p = panel('Semua server', 'Daftar server di seluruh node.');
+    const [data, usersData, nodesData] = await Promise.all([api('/admin/servers'),api('/admin/users?limit=100'),api('/admin/nodes')]);
+    const p = panel('Semua server', 'Daftar server di seluruh node.');
     p.append(table(['Nama', 'Owner', 'Node', 'Status', 'Image', 'RAM'], (data.servers || []).map(s => [s.name, s.ownerId, s.nodeId, s.status, s.image, s.memoryMb + ' MB'])));
-    $('#content').replaceChildren(p);
+    const form = node('form', undefined, 'form-grid'); form.append(node('h3','Buat server dari image yang diizinkan node'));
+    const name = node('input'); name.placeholder = 'Nama server'; name.required = true;
+    const owner = node('select'); owner.required = true; owner.append(new Option('Pilih pemilik',''));
+    (usersData.users || []).forEach(u => owner.append(new Option(u.name+' · '+u.email,u.id)));
+    const target = node('select'); target.required = true; target.append(new Option('Pilih node online',''));
+    (nodesData.nodes || []).filter(n => n.status === 'online').forEach(n => target.append(new Option(n.name+' · '+n.fqdn,n.id)));
+    const image = node('input'); image.placeholder = 'Image persis sesuai ALLOWED_IMAGES node'; image.required = true;
+    const memory = node('input'); memory.type='number'; memory.min='256'; memory.max='8192'; memory.value='1024'; memory.required=true;
+    const cpu = node('input'); cpu.type='number'; cpu.min='0.25'; cpu.max='4'; cpu.step='0.25'; cpu.value='1'; cpu.required=true;
+    const submit = node('button','Buat server','btn'); submit.type='submit';
+    form.append(name,owner,target,image,memory,cpu,submit);
+    form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;try{await api('/admin/servers',{method:'POST',body:JSON.stringify({name:name.value,ownerId:owner.value,nodeId:target.value,image:image.value,memoryMb:Number(memory.value),cpuLimit:Number(cpu.value),ports:[]})});setMessage('Server berhasil dibuat.');await loadAdminServers();}catch(err){setMessage(err.message,true);submit.disabled=false;}});
+    p.append(form); $('#content').replaceChildren(p);
   };
   const navigate = async page => {
     state.page = page; document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
