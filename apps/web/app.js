@@ -64,6 +64,62 @@
       output.textContent = err.message;
     }
   };
+  const openFiles = async server => {
+    closeConsole();
+    const section = node('section', undefined, 'panel file-panel');
+    const heading = node('div', undefined, 'file-heading');
+    heading.append(node('h2', 'Files · ' + server.name));
+    const status = node('span', 'Read-only · upload/edit/delete belum tersedia', 'muted');
+    heading.append(status);
+    const location = node('p', '/home/container', 'muted file-location');
+    const listing = node('div', undefined, 'file-list');
+    const preview = node('textarea', '', 'file-preview');
+    preview.readOnly = true;
+    preview.placeholder = 'Pilih file teks untuk melihat isinya (maksimal 8 MiB).';
+    section.append(heading, location, listing, preview);
+    $('#content').append(section);
+    let currentPath = '';
+    const join = (base, name) => base ? base + '/' + name : name;
+    const showFile = async path => {
+      status.textContent = 'Membaca ' + path + '…';
+      try {
+        const result = await api('/servers/' + encodeURIComponent(server.id) + '/files/read?path=' + encodeURIComponent(path));
+        const raw = atob(result.contentBase64 || '');
+        const bytes = Uint8Array.from(raw, char => char.charCodeAt(0));
+        try {
+          preview.value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          preview.dataset.path = path;
+          status.textContent = 'File dibuka · ' + result.size + ' bytes · read-only';
+        } catch {
+          preview.value = 'File biner atau encoding bukan UTF-8. Preview teks tidak tersedia.';
+          preview.dataset.path = '';
+          status.textContent = 'File tidak dapat dipratinjau sebagai teks.';
+        }
+      } catch (err) { status.textContent = err.message; }
+    };
+    const render = async path => {
+      currentPath = path;
+      location.textContent = '/home/container' + (path ? '/' + path : '');
+      listing.replaceChildren();
+      preview.value = '';
+      if (path) listing.append(button('↑ Kembali', () => render(path.split('/').slice(0,-1).join('/')), true));
+      status.textContent = 'Memuat daftar file…';
+      try {
+        const result = await api('/servers/' + encodeURIComponent(server.id) + '/files?path=' + encodeURIComponent(path));
+        const entries = result.entries || [];
+        entries.sort((a,b) => (a.kind === 'directory' ? 0 : 1) - (b.kind === 'directory' ? 0 : 1) || a.name.localeCompare(b.name));
+        entries.forEach(entry => {
+          const label = (entry.kind === 'directory' ? '📁 ' : entry.kind === 'file' ? '📄 ' : entry.kind === 'symlink' ? '↗ ' : '• ') + entry.name;
+          if (entry.kind === 'directory') listing.append(button(label, () => render(join(path, entry.name)), true));
+          else if (entry.kind === 'file') listing.append(button(label + (entry.size ? ' · ' + entry.size + ' B' : ''), () => showFile(join(path, entry.name)), true));
+          else listing.append(node('span', label + (entry.kind === 'symlink' ? ' · blocked' : ''), 'file-entry-muted'));
+        });
+        if (!entries.length) listing.append(node('p', 'Folder kosong.', 'muted'));
+        status.textContent = entries.length + ' item · hanya baca';
+      } catch (err) { status.textContent = err.message; listing.append(node('p', 'Gagal memuat file.', 'muted')); }
+    };
+    await render('');
+  };
   const loadOverview = async () => {
     closeConsole();
     const data = await api('/servers');
@@ -78,7 +134,7 @@
         const tr = node('tr');
         [server.name,server.status,server.nodeId,server.memoryMb+' MB',server.cpuLimit+' vCPU'].forEach(v => tr.append(node('td',v)));
         const actions = node('td');
-        const consoleButton = button('Console', () => openConsole(server), true); consoleButton.style.marginRight = '6px'; actions.append(consoleButton);
+        const consoleButton = button('Console', () => openConsole(server), true); consoleButton.style.marginRight = '6px'; actions.append(consoleButton); const filesButton = button('Files', () => openFiles(server), true); actions.append(filesButton);
         ['start','stop','restart'].forEach(action => {
           const b = button(action, async () => {
             b.disabled = true; b.textContent = '…';
