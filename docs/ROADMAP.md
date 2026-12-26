@@ -24,6 +24,8 @@ Features are marked complete only when they have persistence, authorization, val
 - [x] Authenticated API-to-daemon HTTPS client and container lifecycle
 - [x] Server provisioning, TCP/UDP allocations and persistent named volumes
 - [x] Server templates and validated startup variables
+- [x] Pterodactyl Egg JSON import/export metadata, MySQL persistence and GitHub URL allowlist
+- [ ] Pterodactyl Egg runtime compatibility, Docker image policy mapping and isolated installation scripts
 - [ ] Node enrollment automation and certificate lifecycle
 - [ ] Console streaming and safe command execution
 - [ ] File manager with path and permission safeguards
