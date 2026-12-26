@@ -279,7 +279,7 @@ func TestFileAgentDockerIntegration(t *testing.T) {
 	if os.Getenv("ZY4_DOCKER_INTEGRATION") != "1" { t.Skip("Docker integration is enabled only in CI") }
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	if _, err := docker(ctx, "pull", "ubuntu:24.04"); err != nil { t.Fatalf("pull file-agent test image: %v", err) }
+	if _, err := docker(ctx, "pull", "alpine:3.21"); err != nil { t.Fatalf("pull file-agent test image: %v", err) }
 	id := time.Now().UnixNano()
 	name := fmt.Sprintf("zy4-files-it-%d", id)
 	volume := fmt.Sprintf("zy4-data-files-%d", id)
