@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,4 +71,27 @@ func TestConsoleLogsRequiresNodeAuthentication(t *testing.T) {
 	if res.Code != http.StatusUnauthorized {
 		t.Fatalf("expected unauthorized console request, got %d", res.Code)
 	}
+}
+
+func TestCreateRequestAcceptsBoundedLargeEnvironment(t *testing.T) {
+	env := make(map[string]string, 24)
+	for i := 0; i < 24; i++ {
+		env[fmt.Sprintf("EGG_VAR_%02d", i)] = strings.Repeat("x", 220)
+	}
+	payload, err := json.Marshal(createRequest{
+		Name: "zy4-test", Image: "itzg/minecraft-server:java21",
+		Memory: 1024, CPUs: 1, VolumeName: "zy4-data-test", Environment: env,
+	})
+	if err != nil { t.Fatal(err) }
+	if len(payload) <= 4096 || len(payload) > 16*1024 {
+		t.Fatalf("test payload size outside expected range: %d", len(payload))
+	}
+	req := httptest.NewRequest("POST", "/", strings.NewReader(string(payload)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	var body createRequest
+	if !decodeBody(rec, req, &body) {
+		t.Fatalf("bounded Egg environment payload rejected: status %d", rec.Code)
+	}
+	if len(body.Environment) != 24 { t.Fatalf("expected 24 environment values, got %d", len(body.Environment)) }
 }
