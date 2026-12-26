@@ -71,6 +71,39 @@ function validatePterodactylEgg(egg, nestNameOverride) {
   return { name, author, description, startup, nestName, externalUuid, images, variables, config, scripts, egg };
 }
 
+
+function normalizeGithubEggUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('Egg URL must be a valid HTTPS GitHub URL.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) {
+    throw new Error('Egg URL must be a plain HTTPS GitHub URL without credentials, port, query or fragment.');
+  }
+  if (url.hostname === 'github.com') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (parts.length < 5 || parts[2] !== 'blob') throw new Error('Use a GitHub blob URL pointing to a file.');
+    url = new URL('https://raw.githubusercontent.com/' + parts[0] + '/' + parts[1] + '/' + parts.slice(3).join('/'));
+  } else if (url.hostname !== 'raw.githubusercontent.com') {
+    throw new Error('Only github.com and raw.githubusercontent.com URLs are allowed.');
+  }
+  if (url.pathname.split('/').filter(Boolean).length < 4) throw new Error('GitHub URL must identify an Egg JSON file.');
+  return url.toString();
+}
+
+async function fetchGithubEgg(url) {
+  const target = normalizeGithubEggUrl(url);
+  const response = await fetch(target, {
+    headers: { accept: 'application/json', 'user-agent': 'ZY4-Nexus-Egg-Importer' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + ' while fetching Egg JSON.');
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (declaredLength > MAX_EGG_BYTES) throw new Error('Egg JSON exceeds 256 KiB.');
+  const text = await response.text();
+  if (Buffer.byteLength(text, 'utf8') > MAX_EGG_BYTES) throw new Error('Egg JSON exceeds 256 KiB.');
+  try { return JSON.parse(text); } catch { throw new Error('The GitHub file is not valid JSON.'); }
+}
+
 async function importPterodactylEgg(input, adminId, nestNameOverride) {
   const parsed = validatePterodactylEgg(input, nestNameOverride);
   const id = crypto.randomUUID();
@@ -127,6 +160,25 @@ async function handleAdminEggRoute(req, res, url, admin, h) {
     return true;
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/v1/admin/eggs/import-url') {
+    const body = await h.readJson(req);
+    if (Object.keys(body).some(key => !['url','nestName'].includes(key)) || typeof body.url !== 'string' || body.url.length > 2048) {
+      h.send(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Provide a public GitHub Egg JSON URL.' } });
+      return true;
+    }
+    try {
+      const egg = await fetchGithubEgg(body.url);
+      const id = await importPterodactylEgg(egg, admin.id, body.nestName);
+      h.send(res, 201, { data: { id, imported: true, executionEnabled: false, source: 'github' } });
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') h.send(res, 409, { error: { code: 'EGG_EXISTS', message: 'This Egg UUID or Nest/name combination is already imported.' } });
+      else if (error.message.startsWith('Egg ') || error.message.startsWith('Invalid') || error.message.startsWith('Nest ') || error.message.startsWith('Only ') || error.message.startsWith('Use ') || error.message.startsWith('GitHub ') || error.message.startsWith('The GitHub ') || error.message.startsWith('Egg URL')) {
+        h.send(res, 400, { error: { code: 'INVALID_EGG', message: error.message } });
+      } else throw error;
+    }
+    return true;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/v1/admin/eggs') {
     const result = await getPool().query('SELECT * FROM pterodactyl_eggs ORDER BY nest_name,name LIMIT 500');
     h.send(res, 200, { data: { eggs: result.rows.map(row => publicEgg(row, true)) } });
@@ -147,4 +199,4 @@ async function handleAdminEggRoute(req, res, url, admin, h) {
   return false;
 }
 
-module.exports = { validatePterodactylEgg, importPterodactylEgg, handleUserEggRoute, handleAdminEggRoute, publicEgg };
+module.exports = { validatePterodactylEgg, normalizeGithubEggUrl, importPterodactylEgg, handleUserEggRoute, handleAdminEggRoute, publicEgg };
