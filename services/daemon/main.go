@@ -163,7 +163,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error":"application/json required"})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
