@@ -1,0 +1,89 @@
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const state = { token: sessionStorage.getItem('zy4_token') || '', user: null, page: 'overview' };
+  const api = async (path, options = {}) => {
+    const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}), ...(options.headers || {}) };
+    const response = await fetch('/api/v1' + path, { ...options, headers });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data?.error?.message || 'Request gagal (' + response.status + ')');
+    return data.data || data;
+  };
+  const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  const button = (text, action, secondary = false) => { const b = node('button', text, secondary ? 'btn secondary' : 'btn'); b.type = 'button'; b.addEventListener('click', action); return b; };
+  const panel = (title, subtitle) => { const p = node('section', undefined, 'panel'); p.append(node('h2', title)); if (subtitle) p.append(node('p', subtitle, 'muted')); return p; };
+  const setMessage = (text, bad = false) => { const m = $('#message'); m.textContent = text || ''; m.className = text ? (bad ? 'message error' : 'message') : 'message hidden'; };
+  const showAuth = () => { $('#auth').hidden = false; $('#app').hidden = true; $('#auth-form').reset(); };
+  const showApp = () => { $('#auth').hidden = true; $('#app').hidden = false; $('#user-label').textContent = state.user?.name || state.user?.email || 'User'; $('#role-label').textContent = state.user?.role || 'user'; $('#admin-nav').hidden = state.user?.role !== 'admin'; };
+  const table = (headers, rows) => {
+    const wrap = node('div', undefined, 'table-wrap'), t = node('table'), head = node('tr');
+    headers.forEach(h => head.append(node('th', h))); const thead = node('thead'); thead.append(head); t.append(thead);
+    const body = node('tbody');
+    rows.forEach(row => { const tr = node('tr'); row.forEach(value => tr.append(node('td', value == null ? '—' : String(value)))); body.append(tr); });
+    t.append(body); wrap.append(t); return wrap;
+  };
+  const loadOverview = async () => {
+    const data = await api('/servers');
+    const p = panel('Server kamu', 'Kelola server yang terhubung ke akun ini.');
+    const servers = data.servers || [];
+    if (!servers.length) p.append(node('p', 'Belum ada server. Admin dapat membuat server dari panel admin.', 'empty'));
+    else p.append(table(['Nama', 'Status', 'Node', 'RAM', 'CPU'], servers.map(s => [s.name, s.status, s.nodeId, s.memoryMb + ' MB', s.cpuLimit + ' vCPU'])));
+    $('#content').replaceChildren(p);
+  };
+  const loadNodes = async () => {
+    const data = await api('/admin/nodes'), p = panel('Nodes', 'Status koneksi dan kapasitas node.');
+    p.append(table(['Nama', 'Alamat', 'Status', 'CPU', 'RAM', 'Containers'], (data.nodes || []).map(n => [n.name, n.fqdn, n.status, n.cpuCores, n.memoryTotalMb ? n.memoryTotalMb + ' MB' : '—', n.containersCount])));
+    const form = node('form', undefined, 'form-grid'); form.append(node('h3', 'Daftarkan node'));
+    const name = node('input'); name.placeholder = 'Nama node'; name.required = true;
+    const fqdn = node('input'); fqdn.placeholder = 'https://node.example.com/'; fqdn.required = true;
+    const submit = node('button', 'Buat node', 'btn'); submit.type = 'submit';
+    form.append(name, fqdn, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { const r = await api('/admin/nodes', { method: 'POST', body: JSON.stringify({ name: name.value, fqdn: fqdn.value }) }); const out = node('pre', 'NODE TOKEN (simpan sekarang):\n' + r.token, 'token-box'); form.after(out); setMessage('Node dibuat. Token hanya ditampilkan sekali.'); await loadNodes(); } catch(err) { setMessage(err.message, true); } });
+    p.append(form); $('#content').replaceChildren(p);
+  };
+  const loadEggs = async () => {
+    const data = await api('/admin/eggs'), p = panel('Egg Manager', 'Import Egg JSON Pterodactyl v2. Script instalasi masih disimpan sebagai data inert dan belum dieksekusi.');
+    const eggs = data.eggs || [];
+    p.append(table(['Nest', 'Egg', 'Author', 'Status', 'Images'], eggs.map(e => [e.nest, e.name, e.author, e.enabled ? 'Enabled' : 'Disabled', Object.keys(e.dockerImages || {}).join(', ')])));
+    const form = node('form', undefined, 'form-grid'); form.append(node('h3', 'Import Egg dari GitHub'));
+    const url = node('input'); url.type = 'url'; url.placeholder = 'https://github.com/owner/repo/blob/main/egg.json'; url.required = true;
+    const nest = node('input'); nest.placeholder = 'Nama nest (opsional)';
+    const submit = node('button', 'Import Egg', 'btn'); submit.type = 'submit';
+    form.append(url, nest, submit); form.addEventListener('submit', async e => { e.preventDefault(); try { await api('/admin/eggs/import-url', { method: 'POST', body: JSON.stringify({ url: url.value, ...(nest.value ? { nestName: nest.value } : {}) }) }); setMessage('Egg berhasil diimpor.'); await loadEggs(); } catch(err) { setMessage(err.message, true); } });
+    p.append(form); $('#content').replaceChildren(p);
+  };
+  const loadAdminServers = async () => {
+    const data = await api('/admin/servers'), p = panel('Semua server', 'Daftar server di seluruh node.');
+    p.append(table(['Nama', 'Owner', 'Node', 'Status', 'Image', 'RAM'], (data.servers || []).map(s => [s.name, s.ownerId, s.nodeId, s.status, s.image, s.memoryMb + ' MB'])));
+    $('#content').replaceChildren(p);
+  };
+  const navigate = async page => {
+    state.page = page; document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+    setMessage(''); $('#content').replaceChildren(node('p', 'Memuat…', 'muted'));
+    try {
+      if (page === 'overview') await loadOverview();
+      else if (page === 'nodes') await loadNodes();
+      else if (page === 'eggs') await loadEggs();
+      else if (page === 'servers') await loadAdminServers();
+      else if (page === 'account') { const p = panel('Akun', 'Informasi akun yang sedang masuk.'); p.append(node('p', state.user.email), node('p', 'Role: ' + state.user.role)); $('#content').replaceChildren(p); }
+    } catch (err) { setMessage(err.message, true); $('#content').replaceChildren(node('p', 'Tidak dapat memuat data.', 'empty')); }
+  };
+  const enter = async token => {
+    state.token = token; sessionStorage.setItem('zy4_token', token);
+    try { const r = await api('/auth/me'); state.user = r.user; showApp(); await navigate('overview'); }
+    catch (err) { state.token = ''; sessionStorage.removeItem('zy4_token'); showAuth(); setMessage(err.message, true); }
+  };
+  $('#auth-form').addEventListener('submit', async e => {
+    e.preventDefault(); const form = new FormData(e.currentTarget), mode = form.get('mode');
+    try { const r = await api('/auth/' + mode, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password'), ...(mode === 'register' ? { name: form.get('name') } : {}) }) }); await enter(r.accessToken); }
+    catch(err) { setMessage(err.message, true); }
+  });
+  $('#auth-mode').addEventListener('click', () => {
+    const register = $('#auth-form').dataset.mode !== 'register'; $('#auth-form').dataset.mode = register ? 'register' : 'login';
+    $('#name-field').hidden = !register; $('#name-field input').required = register; $('#auth-submit').textContent = register ? 'Buat akun' : 'Masuk';
+    $('#auth-mode').textContent = register ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar';
+    $('#auth-form input[name=mode]').value = register ? 'register' : 'login';
+  });
+  document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => navigate(b.dataset.page)));
+  $('#logout').addEventListener('click', async () => { try { await api('/auth/logout', { method: 'POST' }); } catch {} state.token = ''; state.user = null; sessionStorage.removeItem('zy4_token'); showAuth(); setMessage('Kamu sudah keluar.'); });
+  if (state.token) enter(state.token); else showAuth();
+})();
