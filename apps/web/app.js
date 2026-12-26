@@ -130,9 +130,9 @@
     $('#content').replaceChildren(p);
   };
   const loadEggs = async () => {
-    const data = await api('/admin/eggs'), p = panel('Egg Manager', 'Import Egg JSON Pterodactyl v2. Script instalasi masih disimpan sebagai data inert dan belum dieksekusi.');
+    const data = await api('/admin/eggs'), p = panel('Egg Manager', 'Import Egg JSON Pterodactyl v2. Startup dan script instalasi akan dijalankan di container/helper container terisolasi.');
     const eggs = data.eggs || [];
-    p.append(table(['Nest', 'Egg', 'Author', 'Status', 'Images'], eggs.map(e => [e.nest, e.name, e.author, e.enabled ? 'Enabled' : 'Disabled', Object.keys(e.dockerImages || {}).join(', ')])));
+    p.append(table(['Nest', 'Egg', 'Author', 'Status', 'Images', 'Installer image'], eggs.map(e => [e.nest, e.name, e.author, e.enabled ? 'Enabled' : 'Disabled', Object.keys(e.dockerImages || {}).join(', '), e.scripts?.installation?.container || '—'])));
     const form = node('form', undefined, 'form-grid'); form.append(node('h3', 'Import Egg dari GitHub'));
     const url = node('input'); url.type = 'url'; url.placeholder = 'https://github.com/owner/repo/blob/main/egg.json'; url.required = true;
     const nest = node('input'); nest.placeholder = 'Nama nest (opsional)';
@@ -151,7 +151,7 @@
       try {
         const egg = JSON.parse(await selected.text());
         await api('/admin/eggs/import', { method: 'POST', body: JSON.stringify({ egg, ...(fileNest.value ? { nestName: fileNest.value } : {}) }) });
-        setMessage('Egg JSON berhasil diimpor. Script tetap inert dan belum dijalankan.'); await loadEggs();
+        setMessage('Egg JSON berhasil diimpor. Pastikan image runtime dan installer disetujui pada node serta tercantum di ALLOWED_IMAGES daemon.'); await loadEggs();
       } catch(err) { setMessage(err instanceof SyntaxError ? 'File bukan JSON yang valid.' : err.message, true); fileSubmit.disabled = false; }
     });
     p.append(jsonForm); $('#content').replaceChildren(p);
@@ -179,7 +179,7 @@
           const variables = (item.variables || []).map(v => [v.name, v.env_variable, v.default_value, v.user_editable ? 'Bisa diubah' : 'Terkunci', v.rules || '—']);
           if (variables.length) box.append(table(['Nama','Key','Default','Akses','Rules'], variables));
           else box.append(node('p', 'Egg ini tidak memiliki variabel.', 'muted'));
-          box.append(node('p', 'Startup Egg dijalankan di dalam container Linux. Script instalasi Egg masih disimpan inert dan belum dijalankan.', 'muted'));
+          box.append(node('p', 'Startup Egg dijalankan di container Linux. Script instalasi dijalankan di helper container terisolasi dengan akses hanya ke volume server.', 'muted'));
           card.append(box);
         } catch (err) { setMessage(err.message, true); }
         finally { detail.disabled = false; }
@@ -210,7 +210,7 @@
     const memory = node('input'); memory.type='number'; memory.min='256'; memory.max='8192'; memory.value='1024'; memory.required=true; memory.placeholder='RAM (MB)';
     const cpu = node('input'); cpu.type='number'; cpu.min='0.25'; cpu.max='4'; cpu.step='0.25'; cpu.value='1'; cpu.required=true; cpu.placeholder='CPU';
     const submit = node('button','Buat server','btn'); submit.type='submit';
-    const modeHint = node('p', 'Egg startup akan dijalankan di dalam container. Script instalasi Egg belum didukung.', 'muted');
+    const modeHint = node('p', 'Egg startup dijalankan di container Linux. Script instalasi dijalankan di helper container terisolasi; image installer juga harus disetujui di node.', 'muted');
     let approvedImages = [];
     const selectedEgg = () => eggs.find(e => e.id === eggSelect.value);
     const refreshImages = () => {
