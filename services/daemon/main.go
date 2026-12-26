@@ -56,6 +56,7 @@ type createRequest struct {
 	StartupCommand string `json:"startupCommand"`
 	InstallationImage string `json:"installationImage"`
 	InstallationScript string `json:"installationScript"`
+	InstallationEntrypoint string `json:"installationEntrypoint"`
 }
 
 var (
@@ -207,6 +208,10 @@ func validStartupCommand(command string) bool {
 	}) == -1
 }
 
+func validInstallationEntrypoint(entrypoint string) bool {
+	return entrypoint == "" || entrypoint == "/bin/bash" || entrypoint == "bash" || entrypoint == "/bin/ash" || entrypoint == "ash" || entrypoint == "/bin/sh" || entrypoint == "sh"
+}
+
 func validInstallationScript(script string) bool {
 	return len(script) <= 48*1024 && !strings.ContainsRune(script, 0)
 }
@@ -227,7 +232,10 @@ func installationRunArgs(body createRequest, installName string) []string {
 	for key := range body.Environment { envKeys = append(envKeys, key) }
 	sort.Strings(envKeys)
 	for _, key := range envKeys { args = append(args, "--env", key+"="+body.Environment[key]) }
-	args = append(args, "--entrypoint", "/bin/bash", body.InstallationImage, "-c", body.InstallationScript)
+	entrypoint := body.InstallationEntrypoint
+	if entrypoint == "" { entrypoint = "/bin/bash" }
+	if !strings.HasPrefix(entrypoint, "/") { entrypoint = "/bin/" + entrypoint }
+	args = append(args, "--entrypoint", entrypoint, body.InstallationImage, "-c", body.InstallationScript)
 	return args
 }
 
@@ -344,7 +352,7 @@ func (a *app) routes() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid persistent volume, environment, or port mapping"})
 			return
 		}
-		if !validStartupCommand(body.StartupCommand) || !validInstallationScript(body.InstallationScript) ||
+		if !validStartupCommand(body.StartupCommand) || !validInstallationScript(body.InstallationScript) || !validInstallationEntrypoint(body.InstallationEntrypoint) ||
 			(body.InstallationScript != "" && (!imagePattern.MatchString(body.InstallationImage) || !a.cfg.AllowedImage[body.InstallationImage])) ||
 			(body.InstallationScript == "" && body.InstallationImage != "") {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"startup or installation script is invalid or exceeds its size limit"})
