@@ -35,6 +35,19 @@ test('node control tokens are authenticated-encrypted at rest', () => {
   }
 });
 
+test('Docker image references support registry ports, tags and digests safely', () => {
+  assert.equal(validDockerImageRef('localhost:5000/game/server:1.0'), true);
+  assert.equal(validDockerImageRef('registry.example.com:443/team/game'), true);
+  assert.equal(validDockerImageRef('ubuntu'), true);
+  assert.equal(validDockerImageRef('team/game:Release_1.0'), true);
+  assert.equal(validDockerImageRef('registry.example.com:65536/team/game'), false);
+  assert.equal(validDockerImageRef('registry.example.com:0/team/game'), false);
+  assert.equal(validDockerImageRef('registry.example.com:/team/game'), false);
+  assert.equal(validDockerImageRef('team/UPPERCASE'), false);
+  assert.equal(validDockerImageRef('team/game@sha512:' + 'a'.repeat(128)), false);
+  assert.equal(validDockerImageRef('team/game@sha256:' + 'A'.repeat(64)), false);
+});
+
 test('Docker image approval accepts exact safe references and optional immutable digests', () => {
   assert.equal(validDockerImageRef('ghcr.io/pterodactyl/yolks:java_21'), true);
   assert.equal(validDockerImageRef('itzg/minecraft-server:java21'), true);
