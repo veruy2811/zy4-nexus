@@ -162,7 +162,8 @@
     try {
       if (page === 'overview') await loadOverview();
       else if (page === 'nodes') await loadNodes();
-      else if (page === 'eggs') await loadEggs();\n      else if (page === 'catalog') await loadEggCatalog();
+      else if (page === 'eggs') await loadEggs();
+      else if (page === 'catalog') await loadEggCatalog();
       else if (page === 'servers') await loadAdminServers();
       else if (page === 'account') { const p = panel('Akun', 'Informasi akun yang sedang masuk.'); p.append(node('p', state.user.email), node('p', 'Role: ' + state.user.role)); $('#content').replaceChildren(p); }
     } catch (err) { setMessage(err.message, true); $('#content').replaceChildren(node('p', 'Tidak dapat memuat data.', 'empty')); }
