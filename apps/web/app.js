@@ -106,7 +106,17 @@
     (usersData.users || []).forEach(u => owner.append(new Option(u.name+' · '+u.email,u.id)));
     const target = node('select'); target.required = true; target.append(new Option('Pilih node online',''));
     (nodesData.nodes || []).filter(n => n.status === 'online').forEach(n => target.append(new Option(n.name+' · '+n.fqdn,n.id)));
-    const image = node('input'); image.placeholder = 'Image persis sesuai ALLOWED_IMAGES node'; image.required = true;
+    const image = node('select'); image.required = true; image.append(new Option('Pilih image yang disetujui',''));
+    target.addEventListener('change', async () => {
+      image.replaceChildren(new Option('Memuat image…',''));
+      if (!target.value) { image.replaceChildren(new Option('Pilih node terlebih dahulu','')); return; }
+      try {
+        const approved = await api('/admin/nodes/'+encodeURIComponent(target.value)+'/images');
+        image.replaceChildren(new Option('Pilih image yang disetujui',''));
+        (approved.images || []).forEach(item => image.append(new Option(item.image,item.image)));
+        if (!(approved.images || []).length) image.replaceChildren(new Option('Belum ada image yang disetujui',''));
+      } catch(err) { image.replaceChildren(new Option('Gagal memuat image','')); setMessage(err.message,true); }
+    });
     const memory = node('input'); memory.type='number'; memory.min='256'; memory.max='8192'; memory.value='1024'; memory.required=true;
     const cpu = node('input'); cpu.type='number'; cpu.min='0.25'; cpu.max='4'; cpu.step='0.25'; cpu.value='1'; cpu.required=true;
     const submit = node('button','Buat server','btn'); submit.type='submit';
