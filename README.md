@@ -15,7 +15,7 @@ Self-hosted game-server hosting platform. Original control-plane architecture, M
 - Audit records and administrator user management
 - Node enrollment, encrypted node control credentials, authenticated heartbeat and per-node Docker image approval records
 - Go node daemon with exact image/environment allowlists, resource limits, bridge networking and hardened managed container defaults
-- Administrator server provisioning and user-owned server lifecycle
+- Administrator server provisioning and user-owned server lifecycle, including Linux Egg startup commands executed inside the approved container image
 - TCP/UDP port allocations, persistent Docker volumes and validated startup templates
 
 ## Requirements
@@ -55,5 +55,5 @@ CI runs database integration tests against MySQL 8.4, including migration idempo
 - Never mount the Docker socket into the public API or web container.
 - The daemon Docker socket is root-equivalent.
 - Rate limiting is process-local; use a shared limiter before scaling API replicas.
-- Console log streaming is API-ready but the browser console, file manager, backups, scheduler, billing, Egg-based provisioning and Egg installation/startup runtime are still under development. The daemon currently starts the image's default command; it does not execute imported Egg startup or installation scripts.
+- Console log streaming is API-ready but the browser console, file manager, backups, scheduler, billing, Egg installation scripts, complete Egg compatibility, and production validation are still under development. Egg startup commands are executed inside approved Linux containers through `/bin/bash`; imported installation scripts remain inert and are never executed on the host.
 - The installer has not yet been validated on a clean production host. Do not expose this development build publicly.
