@@ -76,14 +76,14 @@ func TestConsoleLogsRequiresNodeAuthentication(t *testing.T) {
 func TestCreateRequestAcceptsBoundedLargeEnvironment(t *testing.T) {
 	env := make(map[string]string, 24)
 	for i := 0; i < 24; i++ {
-		env[fmt.Sprintf("EGG_VAR_%02d", i)] = strings.Repeat("x", 220)
+		env[fmt.Sprintf("EGG_VAR_%02d", i)] = strings.Repeat("x", 900)
 	}
 	payload, err := json.Marshal(createRequest{
 		Name: "zy4-test", Image: "itzg/minecraft-server:java21",
 		Memory: 1024, CPUs: 1, VolumeName: "zy4-data-test", Environment: env,
 	})
 	if err != nil { t.Fatal(err) }
-	if len(payload) <= 4096 || len(payload) > 16*1024 {
+	if len(payload) <= 4096 || len(payload) > 40*1024 {
 		t.Fatalf("test payload size outside expected range: %d", len(payload))
 	}
 	req := httptest.NewRequest("POST", "/", strings.NewReader(string(payload)))
@@ -94,4 +94,20 @@ func TestCreateRequestAcceptsBoundedLargeEnvironment(t *testing.T) {
 		t.Fatalf("bounded Egg environment payload rejected: status %d", rec.Code)
 	}
 	if len(body.Environment) != 24 { t.Fatalf("expected 24 environment values, got %d", len(body.Environment)) }
+}
+
+func TestValidEnvironmentAllowsEggValuesUpTo1024Bytes(t *testing.T) {
+	allowed := map[string]bool{"SERVER_JARFILE": true}
+	if !validEnvironment(map[string]string{"SERVER_JARFILE": strings.Repeat("a", 1024)}, allowed) {
+		t.Fatal("expected 1024-byte Egg environment value to be accepted")
+	}
+	if validEnvironment(map[string]string{"SERVER_JARFILE": strings.Repeat("a", 1025)}, allowed) {
+		t.Fatal("expected oversized Egg environment value to be rejected")
+	}
+	if validEnvironment(map[string]string{"SERVER_JARFILE": "bad\nvalue"}, allowed) {
+		t.Fatal("expected control characters to be rejected")
+	}
+	if validEnvironment(map[string]string{"PATH": "safe"}, allowed) {
+		t.Fatal("expected unapproved environment key to be rejected")
+	}
 }
